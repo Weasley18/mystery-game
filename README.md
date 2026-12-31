@@ -1,6 +1,9 @@
 # AI courtroom mystery
 
-FastAPI + Redis + LangGraph. Two counsel agents (**prosecution** vs **defense**)
+A 3D courtroom you play from the jury box. Counsel argue out loud with real
+emotion, and you can question them with your own voice.
+
+FastAPI + Redis + LangGraph, React Three Fiber. Two counsel agents (**prosecution** vs **defense**)
 argue an authored case; jurors ask questions, then vote **Guilty / Not guilty**.
 The server answers **Yes** or **No** depending on whether the majority matches
 the hidden `verdict_truth`.
@@ -27,9 +30,17 @@ app/
   ws_manager.py        Local sockets + Redis pub/sub fan-out
   agents/counsel_agent.py
   graph/               Debate / Q&A / vote nodes + SQLite checkpointer
+  speech.py            Model stream -> emotion-tagged sentences
+  turns.py             Live speech, next argument prepared early, the judge's lines
+  voice/               Speaking and listening (see Voices)
+  tts/                 Emotion taxonomy, Azure SSML engine
 scripts/ws_client.py
 scripts/load_test.py
-frontend/              Vite + React courtroom UI
+frontend/src/
+  stage/               3D courtroom: room, cast, camera, light, weather, exhibits
+  voice/               Speech player, lip sync, microphone, room sound
+  ui/                  Subtitles, composer, panels
+tools/                 Rebuild the 3D assets and the voices
 tests/
 ```
 
@@ -39,6 +50,7 @@ tests/
 python3.11 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env   # set OPENAI_API_KEY (required)
+python -m app.voice.setup   # free voices, about 260 MB, once
 brew services start redis && redis-cli ping
 
 uvicorn app.main:app --reload
@@ -60,12 +72,66 @@ python scripts/load_test.py --games 10 --players 2 --debate 2
 | Prosecution | OpenAI (`OPENAI_COUNSEL_MODEL`, slightly lower temperature) |
 | Defense | Same OpenAI model, slightly higher temperature |
 
+## Voices
+
+Free, with no key and no quota. Everything runs on your own CPU.
+
+- **Speaking:** counsel's model tags each sentence, such as `[indignant:3]`. Each
+  character has one reference recording per emotion, and the voice model follows
+  the delivery of the one it is given. The same tag drives the mocap clip, the
+  face and the camera.
+- **Listening:** SenseVoice writes down the question, and a small classifier reads
+  the tone it was asked in. Counsel is told how you sounded and answers to that.
+  On speakers it has never heard it is right about 70% of the time on acted lines
+  and 52-55% on spontaneous speech, out of six tones (guessing would be 17%). When
+  unsure it says nothing.
+
+`VOICE_ENGINE=auto` picks the best engine the server can run:
+
+| Engine | Needs | Notes |
+|---|---|---|
+| `local` | `python -m app.voice.setup`, about 1.1 GB of memory (1.5 GB with listening), 2 CPU cores | Speaks about 3.5x faster than real time on 2 cores, so plan on 2-3 games talking at once |
+| `azure` | `AZURE_SPEECH_KEY`, `AZURE_SPEECH_REGION` | Free tier: 20 lines a minute, about one game at a time |
+| `browser` | Nothing | The player's own browser voice, with speed and pitch bent by emotion |
+
+Without the listening model the microphone falls back to the browser's own speech
+recognition (Chrome, Edge, Safari), and no tone is read. Browsers only allow the
+microphone on `https://` or `localhost`.
+
+## Speed
+
+- Words are streamed: a sentence is shown and voiced while the next is written.
+- The next argument is written and voiced while the current one is being heard.
+  This costs at most one unused reply per game. `PREPARE_NEXT_ARGUMENT=0` stops it.
+- Model calls no longer block the server, so games do not wait for each other.
+
+## 3D stage
+
+React Three Fiber, WebGL 2. Lamp and window light are baked apart and mixed live,
+so the storm can flash and the lamps can dim for the verdict at almost no cost.
+Quality is chosen from the device and steps down if frames drop. It can be set
+under Quick options, or with `?quality=low|medium|high`. Without WebGL the game
+still plays over a still image.
+
+A scenario picks its people and weather with a `stage` block:
+
+```json
+"stage": {
+  "mood": "storm",
+  "cast": {"judge": "judge", "prosecution": "vale", "defense": "okonkwo", "defendant": "crowe"}
+}
+```
+
+Moods: `storm`, `orbit`, `snow`. Counsel: `vale`, `okonkwo`, `cho`, `mendez`, `shah`,
+`ito`. Accused: `crowe`, `park`, `bell`. To make more, see `tools/`. Licences are in
+[CREDITS.md](CREDITS.md).
+
 ## Phases 4–6 features
 
 - **Reconnect**: WS sends `history` on connect; lobby polls public state; `sessionStorage` in UI.
 - **Vote completion**: finishes when `len(votes) >=` live Redis player count; ties → **No** (`vote_reason: tie`).
 - **TTL**: Redis keys expire (`GAME_TTL_SECONDS`, default 24h).
-- **Rate limits**: per-player question cooldown (default 8s) and argument/vote cooldowns.
+- **Rate limits**: per-player question cooldown (default 2s) and argument/vote cooldowns.
 - **Security**: injection block in counsel prompts + output filter; public APIs strip `verdict_truth` / `brief` / `solution` until finished.
 - **SQLite checkpointer**: `CHECKPOINT_DB=data/checkpoints.db`
 - **Redis pub/sub** broadcasts for multi-worker WS fan-out.
@@ -90,6 +156,7 @@ docker compose up --build
 Open http://localhost:8080
 
 **Render:** this repo includes `render.yaml`. In the [Render dashboard](https://dashboard.render.com) choose **New → Blueprint**, point it at the GitHub repo, and set `OPENAI_API_KEY` when prompted. After deploy, the public URL is the game.
+Render's 512 MB instances are too small for the local voices, so the game uses Azure (if its key is set) or browser voices there. Pick an instance with 2 GB or more to hear the full cast.
 
 **VPS:** copy the repo, set `.env`, run `docker compose up --build -d`, put a TLS reverse proxy in front of port 8080.
 

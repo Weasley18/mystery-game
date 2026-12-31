@@ -39,6 +39,19 @@ async def _token(client: httpx.AsyncClient, username: str, password: str = "load
     return None
 
 
+async def _until(ws, kind: str, timeout: float) -> dict | None:
+    """Skip live speech and other traffic until a message of `kind` arrives."""
+    deadline = time.perf_counter() + timeout
+    while (left := deadline - time.perf_counter()) > 0:
+        try:
+            msg = json.loads(await asyncio.wait_for(ws.recv(), timeout=left))
+        except asyncio.TimeoutError:
+            break
+        if msg.get("type") == kind:
+            return msg
+    return None
+
+
 async def play_one(http: str, ws_base: str, scenario_id: str, players: int, debate_n: int) -> dict:
     t0 = time.perf_counter()
     errors: list[str] = []
@@ -78,47 +91,33 @@ async def play_one(http: str, ws_base: str, scenario_id: str, players: int, deba
     async def drive(player_id: str, is_host: bool) -> None:
         uri = f"{ws_base}/ws/{game_id}/{player_id}"
         async with websockets.connect(uri) as ws:
-            # drain history
-            try:
-                await asyncio.wait_for(ws.recv(), timeout=2)
-            except asyncio.TimeoutError:
-                pass
+            await _until(ws, "history", 5)
 
             if is_host:
-                for _ in range(debate_n):
-                    await ws.send(json.dumps({"type": "next_argument"}))
-                    try:
-                        await asyncio.wait_for(ws.recv(), timeout=10)
-                    except asyncio.TimeoutError:
+                for i in range(debate_n):
+                    await ws.send(json.dumps({"type": "next_argument", "debate_round": i}))
+                    if not await _until(ws, "argument", 30):
                         errors.append("debate timeout")
-                    await asyncio.sleep(0.05)
+                    await asyncio.sleep(1.1)  # default argument cooldown
 
                 await ws.send(json.dumps({
                     "type": "question",
                     "agent_id": "prosecution",
                     "text": "What about the money trail?",
                 }))
-                try:
-                    await asyncio.wait_for(ws.recv(), timeout=10)
-                except asyncio.TimeoutError:
+                if not await _until(ws, "agent_reply", 30):
                     errors.append("question timeout")
 
                 await ws.send(json.dumps({"type": "call_vote"}))
-                try:
-                    await asyncio.wait_for(ws.recv(), timeout=5)
-                except asyncio.TimeoutError:
-                    pass
+                await _until(ws, "status", 5)
+                voting.set()
 
+            await voting.wait()
             await ws.send(json.dumps({"type": "cast_vote", "vote": "guilty"}))
-            # drain until verdict or a few messages
-            for _ in range(8):
-                try:
-                    msg = json.loads(await asyncio.wait_for(ws.recv(), timeout=5))
-                    if msg.get("type") == "verdict":
-                        break
-                except asyncio.TimeoutError:
-                    break
+            if not await _until(ws, "verdict", 15):
+                errors.append("no verdict")
 
+    voting = asyncio.Event()
     await asyncio.gather(
         *(drive(pid, i == 0) for i, pid in enumerate(player_ids))
     )

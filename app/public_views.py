@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from app.models import Case, GameState, MAX_QUESTIONS_PER_GAME
-from app.scenarios import public_counsel
+from app.scenarios import DEFAULT_STAGE, public_counsel
 
 
 def count_questions_in_transcript(transcript: list | None) -> int:
@@ -41,6 +41,8 @@ def build_public_state(
     vote_reason: str | None = None,
     questions_asked: int = 0,
 ) -> dict:
+    from app.graph.nodes import DEBATE_SPEECHES
+
     revealed = evidence_revealed or []
     payload = {
         "scenario_id": case["scenario_id"],
@@ -52,8 +54,10 @@ def build_public_state(
         "defendant": case["defendant"],
         "prosecution": public_counsel(case["prosecution"]),
         "defense": public_counsel(case["defense"]),
+        "stage": case.get("stage") or DEFAULT_STAGE,
         "status": status,
         "debate_round": debate_round,
+        "debate_speeches": DEBATE_SPEECHES,
         "evidence_revealed": evidence_public(case, revealed),
         "vote_count": vote_count,
         "expected_voters": expected_voters,
@@ -87,6 +91,8 @@ def history_payload(state: GameState) -> dict:
         "correct": state.get("correct") if state.get("status") == "finished" else None,
         "solution": case["solution"] if state.get("status") == "finished" else None,
         "verdict_truth": case["verdict_truth"] if state.get("status") == "finished" else None,
+        "vote_reason": state.get("vote_reason") if state.get("status") == "finished" else None,
+        "level": case["level"],
     }
 
 

@@ -72,6 +72,26 @@ def validate_scenario(data: dict) -> None:
             )
 
 
+DEFAULT_STAGE = {
+    "mood": "storm",
+    "cast": {
+        "judge": "judge",
+        "prosecution": "vale",
+        "defense": "okonkwo",
+        "defendant": "crowe",
+    },
+}
+
+
+def _stage(data: dict) -> dict:
+    """3D cast and mood. Optional in scenario files, so older cases still load."""
+    stage = data.get("stage") or {}
+    return {
+        "mood": str(stage.get("mood") or DEFAULT_STAGE["mood"]),
+        "cast": {**DEFAULT_STAGE["cast"], **(stage.get("cast") or {})},
+    }
+
+
 def _to_case(data: dict) -> Case:
     prosecution = Counsel(**data["prosecution"])
     defense = Counsel(**data["defense"])
@@ -89,6 +109,7 @@ def _to_case(data: dict) -> Case:
         prosecution=prosecution,
         defense=defense,
         evidence=evidence,
+        stage=_stage(data),
     )
 
 
@@ -104,6 +125,7 @@ def list_scenarios() -> list[dict[str, Any]]:
             "title": data["title"],
             "setting": data["setting"],
             "case_summary": data["case_summary"],
+            "stage": _stage(data),
         })
     summaries.sort(key=lambda s: s["level"])
     return summaries
@@ -140,4 +162,5 @@ def public_case_view(case: Case) -> dict:
         "defendant": case["defendant"],
         "prosecution": public_counsel(case["prosecution"]),
         "defense": public_counsel(case["defense"]),
+        "stage": case.get("stage") or DEFAULT_STAGE,
     }

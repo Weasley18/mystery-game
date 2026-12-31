@@ -41,6 +41,7 @@ class Case(TypedDict):
     prosecution: Counsel
     defense: Counsel
     evidence: list[Evidence]
+    stage: dict  # which 3D cast and mood the client should stage
 
 
 class GameState(TypedDict):
@@ -124,6 +125,7 @@ class CreateGameResponse(BaseModel):
     defendant: dict
     prosecution: dict  # id, name, persona only
     defense: dict
+    stage: dict
 
 
 class JoinGameRequest(BaseModel):
@@ -168,6 +170,13 @@ class WSIncoming(BaseModel):
     agent_id: Optional[str] = None  # prosecution | defense for question
     text: Optional[str] = Field(default=None, max_length=MAX_QUESTION_LEN)
     vote: Optional[Literal["guilty", "not_guilty"]] = None
+    # Debate round the client saw when asking for the next argument. Two jurors
+    # pressing the button together must not skip a speech.
+    debate_round: Optional[int] = Field(default=None, ge=0, le=100)
+    # How the juror sounded, when the question was spoken.
+    tone: Optional[
+        Literal["calm", "angry", "disgusted", "anxious", "upbeat", "sad"]
+    ] = None
 
     @model_validator(mode="after")
     def require_fields_by_type(self) -> "WSIncoming":
@@ -202,5 +211,10 @@ class WSOutgoing(BaseModel):
         "status",
         "error",
         "team_chat",
+        # Live speech: start, then segments as they are written, then end.
+        "speech_start",
+        "speech_segment",
+        "speech_end",
+        "speech_failed",
     ]
     payload: dict

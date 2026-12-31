@@ -6,6 +6,10 @@
   "setting": "Orbital research station Helix, Sector 7",
   "case_summary": "The oxygen scrubber failed during the night shift. Logs show Rina Park's badge near the maintenance bay. Prosecution claims intentional sabotage over a denied promotion; defense claims a software bug and stolen badge credentials.",
   "defendant": {"id": "rina", "name": "Rina Park"},
+  "stage": {
+    "mood": "orbit",
+    "cast": {"judge": "judge", "prosecution": "cho", "defense": "mendez", "defendant": "park"}
+  },
   "verdict_truth": "not_guilty",
   "solution": "Rina is innocent. Commander Holt forged badge logs and planted a tool with her serial after she reported his safety violations. The scrubber failure was a firmware bug Holt delayed patching.",
   "prosecution": {

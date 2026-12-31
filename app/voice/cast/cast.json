@@ -1,0 +1,390 @@
+{
+ "fallback": "vale",
+ "voices": {
+  "judge": {
+   "speaker": "EARS p097",
+   "takes": {
+    "measured": {
+     "file": "judge_measured.ogg",
+     "gain_db": -4.5,
+     "speed": 0.97
+    },
+    "confident": {
+     "file": "judge_confident.ogg",
+     "gain_db": 2.4,
+     "speed": 0.989
+    },
+    "indignant": {
+     "file": "judge_indignant.ogg",
+     "gain_db": -0.5,
+     "speed": 1.018
+    },
+    "scornful": {
+     "file": "judge_scornful.ogg",
+     "gain_db": 0.6,
+     "speed": 0.951
+    },
+    "grave": {
+     "file": "judge_grave.ogg",
+     "gain_db": 2.7,
+     "speed": 0.917
+    },
+    "urgent": {
+     "file": "judge_urgent.ogg",
+     "gain_db": 0.7,
+     "speed": 1.028
+    },
+    "sympathetic": {
+     "file": "judge_sympathetic.ogg",
+     "gain_db": -6.5,
+     "speed": 0.946
+    },
+    "hushed": {
+     "file": "judge_hushed.ogg",
+     "gain_db": -8.2,
+     "speed": 0.931
+    },
+    "triumphant": {
+     "file": "judge_triumphant.ogg",
+     "gain_db": -1.2,
+     "speed": 1.014
+    },
+    "rattled": {
+     "file": "judge_rattled.ogg",
+     "gain_db": -3.5,
+     "speed": 1.018
+    }
+   }
+  },
+  "vale": {
+   "speaker": "EARS p100",
+   "takes": {
+    "measured": {
+     "file": "vale_measured.ogg",
+     "gain_db": -2.7,
+     "speed": 1.0
+    },
+    "confident": {
+     "file": "vale_confident.ogg",
+     "gain_db": -1.9,
+     "speed": 1.02
+    },
+    "indignant": {
+     "file": "vale_indignant.ogg",
+     "gain_db": 5.2,
+     "speed": 1.05
+    },
+    "scornful": {
+     "file": "vale_scornful.ogg",
+     "gain_db": -7.0,
+     "speed": 0.98
+    },
+    "grave": {
+     "file": "vale_grave.ogg",
+     "gain_db": -0.4,
+     "speed": 0.945
+    },
+    "urgent": {
+     "file": "vale_urgent.ogg",
+     "gain_db": 6.4,
+     "speed": 1.06
+    },
+    "sympathetic": {
+     "file": "vale_sympathetic.ogg",
+     "gain_db": 0.1,
+     "speed": 0.975
+    },
+    "hushed": {
+     "file": "vale_hushed.ogg",
+     "gain_db": -8.7,
+     "speed": 0.96
+    },
+    "triumphant": {
+     "file": "vale_triumphant.ogg",
+     "gain_db": 5.2,
+     "speed": 1.045
+    },
+    "rattled": {
+     "file": "vale_rattled.ogg",
+     "gain_db": 5.6,
+     "speed": 1.05
+    }
+   }
+  },
+  "okonkwo": {
+   "speaker": "EARS p101",
+   "takes": {
+    "measured": {
+     "file": "okonkwo_measured.ogg",
+     "gain_db": -4.8,
+     "speed": 0.985
+    },
+    "confident": {
+     "file": "okonkwo_confident.ogg",
+     "gain_db": 0.1,
+     "speed": 1.005
+    },
+    "indignant": {
+     "file": "okonkwo_indignant.ogg",
+     "gain_db": 4.3,
+     "speed": 1.034
+    },
+    "scornful": {
+     "file": "okonkwo_scornful.ogg",
+     "gain_db": 7.1,
+     "speed": 0.965
+    },
+    "grave": {
+     "file": "okonkwo_grave.ogg",
+     "gain_db": -0.8,
+     "speed": 0.931
+    },
+    "urgent": {
+     "file": "okonkwo_urgent.ogg",
+     "gain_db": -1.8,
+     "speed": 1.044
+    },
+    "sympathetic": {
+     "file": "okonkwo_sympathetic.ogg",
+     "gain_db": -1.2,
+     "speed": 0.96
+    },
+    "hushed": {
+     "file": "okonkwo_hushed.ogg",
+     "gain_db": 1.3,
+     "speed": 0.946
+    },
+    "triumphant": {
+     "file": "okonkwo_triumphant.ogg",
+     "gain_db": 11.5,
+     "speed": 1.029
+    },
+    "rattled": {
+     "file": "okonkwo_rattled.ogg",
+     "gain_db": 4.9,
+     "speed": 1.034
+    }
+   }
+  },
+  "cho": {
+   "speaker": "EARS p049",
+   "takes": {
+    "measured": {
+     "file": "cho_measured.ogg",
+     "gain_db": -2.5,
+     "speed": 1.0
+    },
+    "confident": {
+     "file": "cho_confident.ogg",
+     "gain_db": 0.9,
+     "speed": 1.02
+    },
+    "indignant": {
+     "file": "cho_indignant.ogg",
+     "gain_db": 2.7,
+     "speed": 1.05
+    },
+    "scornful": {
+     "file": "cho_scornful.ogg",
+     "gain_db": 0.6,
+     "speed": 0.98
+    },
+    "grave": {
+     "file": "cho_grave.ogg",
+     "gain_db": 1.6,
+     "speed": 0.945
+    },
+    "urgent": {
+     "file": "cho_urgent.ogg",
+     "gain_db": 10.3,
+     "speed": 1.06
+    },
+    "sympathetic": {
+     "file": "cho_sympathetic.ogg",
+     "gain_db": -4.7,
+     "speed": 0.975
+    },
+    "hushed": {
+     "file": "cho_hushed.ogg",
+     "gain_db": -1.6,
+     "speed": 0.96
+    },
+    "triumphant": {
+     "file": "cho_triumphant.ogg",
+     "gain_db": 0.6,
+     "speed": 1.045
+    },
+    "rattled": {
+     "file": "cho_rattled.ogg",
+     "gain_db": 7.2,
+     "speed": 1.05
+    }
+   }
+  },
+  "mendez": {
+   "speaker": "EARS p094",
+   "takes": {
+    "measured": {
+     "file": "mendez_measured.ogg",
+     "gain_db": -0.6,
+     "speed": 1.0
+    },
+    "confident": {
+     "file": "mendez_confident.ogg",
+     "gain_db": 1.3,
+     "speed": 1.02
+    },
+    "indignant": {
+     "file": "mendez_indignant.ogg",
+     "gain_db": 0.1,
+     "speed": 1.05
+    },
+    "scornful": {
+     "file": "mendez_scornful.ogg",
+     "gain_db": -0.8,
+     "speed": 0.98
+    },
+    "grave": {
+     "file": "mendez_grave.ogg",
+     "gain_db": -1.7,
+     "speed": 0.945
+    },
+    "urgent": {
+     "file": "mendez_urgent.ogg",
+     "gain_db": 3.0,
+     "speed": 1.06
+    },
+    "sympathetic": {
+     "file": "mendez_sympathetic.ogg",
+     "gain_db": -1.6,
+     "speed": 0.975
+    },
+    "hushed": {
+     "file": "mendez_hushed.ogg",
+     "gain_db": -4.0,
+     "speed": 0.96
+    },
+    "triumphant": {
+     "file": "mendez_triumphant.ogg",
+     "gain_db": -1.3,
+     "speed": 1.045
+    },
+    "rattled": {
+     "file": "mendez_rattled.ogg",
+     "gain_db": -4.8,
+     "speed": 1.05
+    }
+   }
+  },
+  "shah": {
+   "speaker": "EARS p063",
+   "takes": {
+    "measured": {
+     "file": "shah_measured.ogg",
+     "gain_db": 2.5,
+     "speed": 1.0
+    },
+    "confident": {
+     "file": "shah_confident.ogg",
+     "gain_db": 7.0,
+     "speed": 1.02
+    },
+    "indignant": {
+     "file": "shah_indignant.ogg",
+     "gain_db": 10.7,
+     "speed": 1.05
+    },
+    "scornful": {
+     "file": "shah_scornful.ogg",
+     "gain_db": 1.3,
+     "speed": 0.98
+    },
+    "grave": {
+     "file": "shah_grave.ogg",
+     "gain_db": -4.7,
+     "speed": 0.945
+    },
+    "urgent": {
+     "file": "shah_urgent.ogg",
+     "gain_db": 6.9,
+     "speed": 1.06
+    },
+    "sympathetic": {
+     "file": "shah_sympathetic.ogg",
+     "gain_db": 5.0,
+     "speed": 0.975
+    },
+    "hushed": {
+     "file": "shah_hushed.ogg",
+     "gain_db": -5.4,
+     "speed": 0.96
+    },
+    "triumphant": {
+     "file": "shah_triumphant.ogg",
+     "gain_db": 5.1,
+     "speed": 1.045
+    },
+    "rattled": {
+     "file": "shah_rattled.ogg",
+     "gain_db": 2.7,
+     "speed": 1.05
+    }
+   }
+  },
+  "ito": {
+   "speaker": "EARS p089",
+   "takes": {
+    "measured": {
+     "file": "ito_measured.ogg",
+     "gain_db": 0.7,
+     "speed": 1.0
+    },
+    "confident": {
+     "file": "ito_confident.ogg",
+     "gain_db": 1.7,
+     "speed": 1.02
+    },
+    "indignant": {
+     "file": "ito_indignant.ogg",
+     "gain_db": 0.5,
+     "speed": 1.05
+    },
+    "scornful": {
+     "file": "ito_scornful.ogg",
+     "gain_db": 5.9,
+     "speed": 0.98
+    },
+    "grave": {
+     "file": "ito_grave.ogg",
+     "gain_db": -3.9,
+     "speed": 0.945
+    },
+    "urgent": {
+     "file": "ito_urgent.ogg",
+     "gain_db": 0.4,
+     "speed": 1.06
+    },
+    "sympathetic": {
+     "file": "ito_sympathetic.ogg",
+     "gain_db": 3.6,
+     "speed": 0.975
+    },
+    "hushed": {
+     "file": "ito_hushed.ogg",
+     "gain_db": -7.8,
+     "speed": 0.96
+    },
+    "triumphant": {
+     "file": "ito_triumphant.ogg",
+     "gain_db": 3.6,
+     "speed": 1.045
+    },
+    "rattled": {
+     "file": "ito_rattled.ogg",
+     "gain_db": 3.8,
+     "speed": 1.05
+    }
+   }
+  }
+ }
+}

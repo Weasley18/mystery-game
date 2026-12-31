@@ -9,7 +9,7 @@ import json
 import logging
 from typing import Optional
 
-from fastapi import WebSocket
+from fastapi import WebSocket, WebSocketDisconnect
 
 from app.redis_state import get_redis
 
@@ -28,9 +28,10 @@ class ConnectionManager:
         self._rooms.setdefault(game_id, {})[player_id] = ws
         await self._ensure_pubsub(game_id)
 
-    def disconnect(self, game_id: str, player_id: str) -> None:
+    def disconnect(self, game_id: str, player_id: str, ws: WebSocket) -> None:
         room = self._rooms.get(game_id)
-        if room and player_id in room:
+        # A juror who reconnected already has a newer socket in this seat.
+        if room and room.get(player_id) is ws:
             del room[player_id]
             if not room:
                 del self._rooms[game_id]
@@ -38,7 +39,10 @@ class ConnectionManager:
     async def send_to_player(self, game_id: str, player_id: str, message: dict) -> None:
         ws = self._rooms.get(game_id, {}).get(player_id)
         if ws is not None:
-            await ws.send_json(message)
+            try:
+                await ws.send_json(message)
+            except (RuntimeError, WebSocketDisconnect):
+                logger.info("juror left before a reply could be sent")
 
     async def broadcast(
         self,
@@ -53,6 +57,8 @@ class ConnectionManager:
             if player_id != exclude:
                 try:
                     await ws.send_json(message)
+                except (RuntimeError, WebSocketDisconnect):
+                    logger.info("a juror left during a broadcast")
                 except Exception:
                     logger.exception("broadcast send failed")
 

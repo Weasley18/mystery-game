@@ -15,8 +15,8 @@ import redis.asyncio as redis
 _redis: Optional[redis.Redis] = None
 
 GAME_TTL_SECONDS = int(os.getenv("GAME_TTL_SECONDS", "86400"))
-QUESTION_COOLDOWN_SECONDS = int(os.getenv("QUESTION_COOLDOWN_SECONDS", "8"))
-ARGUMENT_COOLDOWN_SECONDS = int(os.getenv("ARGUMENT_COOLDOWN_SECONDS", "3"))
+QUESTION_COOLDOWN_SECONDS = int(os.getenv("QUESTION_COOLDOWN_SECONDS", "2"))
+ARGUMENT_COOLDOWN_SECONDS = int(os.getenv("ARGUMENT_COOLDOWN_SECONDS", "1"))
 VOTE_COOLDOWN_SECONDS = int(os.getenv("VOTE_COOLDOWN_SECONDS", "1"))
 
 MAX_PLAYERS_PER_GAME = int(os.getenv("MAX_PLAYERS_PER_GAME", "12"))
@@ -29,6 +29,8 @@ IP_JOIN_LIMIT = int(os.getenv("IP_JOIN_LIMIT", "30"))
 IP_JOIN_WINDOW = int(os.getenv("IP_JOIN_WINDOW", "60"))
 IP_LLM_LIMIT = int(os.getenv("IP_LLM_LIMIT", "40"))
 IP_LLM_WINDOW = int(os.getenv("IP_LLM_WINDOW", "60"))
+IP_HEAR_LIMIT = int(os.getenv("IP_HEAR_LIMIT", "30"))
+IP_HEAR_WINDOW = int(os.getenv("IP_HEAR_WINDOW", "60"))
 
 
 def get_redis() -> redis.Redis:

@@ -20,6 +20,8 @@ export default function QuickOptions({
   onNextArgument,
   onCallVote,
   scenarioLocked,
+  quality,
+  onQuality,
 }) {
   if (!open) return null;
 
@@ -113,6 +115,17 @@ export default function QuickOptions({
             </button>
           </div>
         )}
+
+        <div className="quick-block">
+          <label>
+            Picture quality
+            <select value={quality} onChange={(event) => onQuality(event.target.value)}>
+              <option value="low">Low, for phones and older laptops</option>
+              <option value="medium">Medium</option>
+              <option value="high">High, for a dedicated graphics card</option>
+            </select>
+          </label>
+        </div>
 
         <div className="quick-block quick-foot">
           <button type="button" className="secondary" onClick={onSignOut}>

@@ -10,7 +10,7 @@ from collections import Counter
 from langgraph.graph import END
 
 from app.models import GameState, MAX_QUESTIONS_PER_GAME
-from app.agents.counsel_agent import counsel_speak
+from app.agents.counsel_agent import ARGUE_PROMPT, counsel_speak
 
 DEBATE_SPEECHES = int(os.getenv("DEBATE_SPEECHES", "6"))  # 3 exchanges
 
@@ -29,6 +29,16 @@ def _append_transcript(state: GameState, entry: dict) -> list[dict]:
     return list(state.get("transcript") or []) + [entry]
 
 
+def debate_role(debate_round: int) -> str:
+    return "prosecution" if debate_round % 2 == 0 else "defense"
+
+
+def _spoken(event: dict) -> dict | None:
+    """A speech the live turn engine already streamed to the jury, if any."""
+    spoken = event.get("spoken")
+    return spoken if isinstance(spoken, dict) and spoken.get("text") else None
+
+
 def next_argument(state: GameState) -> dict:
     """Alternate prosecution / defense speeches until DEBATE_SPEECHES reached."""
     debate_round = int(state.get("debate_round") or 0)
@@ -38,13 +48,18 @@ def next_argument(state: GameState) -> dict:
             "pending_agent_id": None,
         }
 
-    role = "prosecution" if debate_round % 2 == 0 else "defense"
+    role = debate_role(debate_round)
     history = state["messages"].get(role, [])
-    speech = counsel_speak(state["case"], role, mode="argue", conversation=history)
+    spoken = _spoken(state.get("incoming_event") or {})
+    speech = (
+        spoken["text"]
+        if spoken
+        else counsel_speak(state["case"], role, mode="argue", conversation=history)
+    )
 
     updated_history = history + [
-        {"role": "user", "content": "Deliver your next courtroom argument."},
-        {"role": "assistant", "content": speech},
+        {"role": "user", "content": ARGUE_PROMPT},
+        {"role": "assistant", "content": spoken["tagged"] if spoken else speech},
     ]
     new_round = debate_round + 1
     status = "debating"
@@ -52,6 +67,8 @@ def next_argument(state: GameState) -> dict:
         status = "questioning"
 
     entry = {"kind": "argument", "agent_id": role, "text": speech, "debate_round": new_round}
+    if spoken:
+        entry["segments"] = spoken["segments"]
     return {
         "messages": {**state["messages"], role: updated_history},
         "transcript": _append_transcript(state, entry),
@@ -81,13 +98,18 @@ def counsel_respond(state: GameState) -> dict:
             },
         }
 
-    reply = counsel_speak(
-        state["case"], role, mode="qa", conversation=history, player_text=question
+    spoken = _spoken(event)
+    reply = (
+        spoken["text"]
+        if spoken
+        else counsel_speak(
+            state["case"], role, mode="qa", conversation=history, player_text=question
+        )
     )
 
     updated_history = history + [
         {"role": "user", "content": question},
-        {"role": "assistant", "content": reply},
+        {"role": "assistant", "content": spoken["tagged"] if spoken else reply},
     ]
     entry = {
         "kind": "qa",
@@ -96,6 +118,9 @@ def counsel_respond(state: GameState) -> dict:
         "text": reply,
         "player_id": event.get("player_id"),
     }
+    if spoken:
+        entry["segments"] = spoken["segments"]
+        entry["tone"] = event.get("tone")
     return {
         "messages": {**state["messages"], role: updated_history},
         "transcript": _append_transcript(state, entry),

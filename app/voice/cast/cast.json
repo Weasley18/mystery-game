@@ -1,0 +1,186 @@
+{
+ "fallback": "vale",
+ "voices": {
+  "judge": {
+   "speaker": "EARS p097",
+   "speed": 0.97,
+   "seed": 6,
+   "gain_db": {
+    "measured": 2.9,
+    "confident": 4.4,
+    "indignant": 5.3,
+    "scornful": 6.9,
+    "grave": 1.1,
+    "urgent": 8.8,
+    "sympathetic": 2.6,
+    "hushed": -1.4,
+    "triumphant": 4.6,
+    "rattled": 2.4
+   },
+   "hold": {
+    "confident": 0.2,
+    "indignant": 0.25,
+    "scornful": 0.4,
+    "grave": 0.25,
+    "urgent": 0.25,
+    "sympathetic": 0.25,
+    "hushed": 0.25,
+    "triumphant": 0.4,
+    "rattled": 0.2
+   }
+  },
+  "vale": {
+   "speaker": "EARS p100",
+   "speed": 1.0,
+   "seed": 6,
+   "gain_db": {
+    "measured": 4.4,
+    "confident": 5.2,
+    "indignant": 4.7,
+    "scornful": 4.5,
+    "grave": 3.8,
+    "urgent": 5.9,
+    "sympathetic": 3.3,
+    "hushed": 1.3,
+    "triumphant": 6.1,
+    "rattled": 6.6
+   },
+   "hold": {
+    "scornful": 0.2,
+    "grave": 0.5,
+    "sympathetic": 0.4,
+    "indignant": 0.45,
+    "triumphant": 0.25
+   }
+  },
+  "okonkwo": {
+   "speaker": "EARS p101",
+   "speed": 0.985,
+   "seed": 6,
+   "gain_db": {
+    "measured": 2.7,
+    "confident": 0.9,
+    "indignant": 0.8,
+    "scornful": 1.6,
+    "grave": 0.4,
+    "urgent": 1.3,
+    "sympathetic": -1.5,
+    "hushed": -4.0,
+    "triumphant": -0.2,
+    "rattled": -0.6
+   },
+   "hold": {
+    "confident": 0.2,
+    "grave": 0.25,
+    "sympathetic": 0.2,
+    "hushed": 0.2,
+    "scornful": 0.2
+   }
+  },
+  "cho": {
+   "speaker": "EARS p049",
+   "speed": 1.0,
+   "seed": 4,
+   "gain_db": {
+    "measured": -0.2,
+    "confident": 0.4,
+    "indignant": 0.0,
+    "scornful": -0.8,
+    "grave": -0.3,
+    "urgent": 1.6,
+    "sympathetic": -1.8,
+    "hushed": -4.2,
+    "triumphant": 0.4,
+    "rattled": -1.8
+   },
+   "hold": {
+    "confident": 0.2,
+    "scornful": 0.25,
+    "grave": 0.25,
+    "urgent": 0.25,
+    "sympathetic": 0.25,
+    "indignant": 0.2
+   }
+  },
+  "mendez": {
+   "speaker": "EARS p094",
+   "speed": 1.0,
+   "seed": 3,
+   "gain_db": {
+    "measured": 1.0,
+    "confident": 2.3,
+    "indignant": -0.3,
+    "scornful": -1.2,
+    "grave": 0.6,
+    "urgent": 4.0,
+    "sympathetic": 0.2,
+    "hushed": -2.5,
+    "triumphant": 2.8,
+    "rattled": 1.6
+   },
+   "hold": {
+    "confident": 0.4,
+    "scornful": 0.4,
+    "grave": 0.25,
+    "urgent": 0.25,
+    "sympathetic": 0.4,
+    "hushed": 0.4,
+    "triumphant": 0.25,
+    "rattled": 0.25,
+    "indignant": 0.2
+   }
+  },
+  "shah": {
+   "speaker": "EARS p063",
+   "speed": 1.0,
+   "seed": 4,
+   "gain_db": {
+    "measured": 1.5,
+    "confident": 1.3,
+    "indignant": 3.3,
+    "scornful": 1.4,
+    "grave": 1.1,
+    "urgent": 5.8,
+    "sympathetic": -0.7,
+    "hushed": -1.8,
+    "triumphant": 2.3,
+    "rattled": 1.1
+   },
+   "hold": {
+    "confident": 0.25,
+    "indignant": 0.25,
+    "scornful": 0.25,
+    "grave": 0.25,
+    "urgent": 0.4,
+    "triumphant": 0.25
+   }
+  },
+  "ito": {
+   "speaker": "EARS p089",
+   "speed": 1.0,
+   "seed": 6,
+   "gain_db": {
+    "measured": 3.6,
+    "confident": 3.5,
+    "indignant": 3.5,
+    "scornful": 1.4,
+    "grave": 5.2,
+    "urgent": 3.4,
+    "sympathetic": 1.9,
+    "hushed": 0.5,
+    "triumphant": 5.5,
+    "rattled": 3.4
+   },
+   "hold": {
+    "confident": 0.4,
+    "grave": 0.25,
+    "sympathetic": 0.25,
+    "hushed": 0.4,
+    "triumphant": 0.4,
+    "rattled": 0.25,
+    "indignant": 0.2,
+    "scornful": 0.2
+   }
+  }
+ }
+}

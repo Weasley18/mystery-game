@@ -6,6 +6,10 @@
   "setting": "Municipal Gallery, closing night of the Winter exhibit",
   "case_summary": "Winter Mirror vanished after closing. Noah Bell's office keycard opened the east wing. Prosecution says Noah staged a theft for insurance; defense says a guest list forger and a disabled camera prove an outside job.",
   "defendant": {"id": "noah", "name": "Noah Bell"},
+  "stage": {
+    "mood": "snow",
+    "cast": {"judge": "judge", "prosecution": "shah", "defense": "ito", "defendant": "bell"}
+  },
   "verdict_truth": "guilty",
   "solution": "Noah stole Winter Mirror. He disabled camera 4, used his keycard, and sold a forged provenance trail. The 'guest forger' story was his cover.",
   "prosecution": {

@@ -6,6 +6,10 @@
   "setting": "A country manor on a stormy night",
   "case_summary": "Lord Harrington collapsed after dinner. A broken vial was found under his desk. His business partner Evelyn Crowe is on trial. The prosecution says she poisoned his wine over unpaid debts; the defense says she was framed and the vial was planted.",
   "defendant": {"id": "evelyn", "name": "Evelyn Crowe"},
+  "stage": {
+    "mood": "storm",
+    "cast": {"judge": "judge", "prosecution": "vale", "defense": "okonkwo", "defendant": "crowe"}
+  },
   "verdict_truth": "guilty",
   "solution": "Evelyn poisoned the wine in the study. She owed Harrington money, was alone with him at 9pm, and later planted a second footprint to suggest an intruder.",
   "prosecution": {

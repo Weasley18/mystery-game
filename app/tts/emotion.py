@@ -22,6 +22,7 @@ __all__ = [
     "STYLE_MAP",
     "INTENSITY_SCALE",
     "resolve",
+    "is_emotion_label",
     "RATE_LIMITS",
     "PITCH_LIMITS",
     "DEGREE_LIMITS",
@@ -98,6 +99,14 @@ _ALIASES: dict[str, Emotion] = {
     "nervous": Emotion.RATTLED,
     "afraid": Emotion.RATTLED,
 }
+
+
+def is_emotion_label(value: object) -> bool:
+    """True when `value` names an emotion or a known synonym of one."""
+    if not isinstance(value, str):
+        return False
+    key = value.strip().lower().replace(" ", "_").replace("-", "_")
+    return key in _ALIASES or key in {e.value for e in Emotion}
 
 
 @dataclass(frozen=True)

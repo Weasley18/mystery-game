@@ -81,12 +81,20 @@ def _auth_headers(client, username="juror_a", password="secret12"):
     return {"Authorization": f"Bearer {token}"}
 
 
+def _recv(ws):
+    """Next message that is not part of a live speech."""
+    while True:
+        msg = ws.receive_json()
+        if not msg["type"].startswith("speech_"):
+            return msg
+
+
 def _recv_until(ws, wanted_types, limit=12):
     """Receive until we have seen all wanted message types (or hit limit)."""
     seen = {}
     wanted = set(wanted_types)
     for _ in range(limit):
-        msg = ws.receive_json()
+        msg = _recv(ws)
         seen[msg["type"]] = msg
         if wanted.issubset(seen):
             break
@@ -191,7 +199,7 @@ def test_create_join_history_argument_vote(client):
         assert "argument" in seen
 
         ws.send_json({"type": "question"})  # malformed
-        err = ws.receive_json()
+        err = _recv(ws)
         assert err["type"] == "error"
 
         ws.send_json({
@@ -211,7 +219,7 @@ def test_create_join_history_argument_vote(client):
         })
         limited = None
         for _ in range(4):
-            msg = ws.receive_json()
+            msg = _recv(ws)
             if msg["type"] == "error":
                 limited = msg
                 break
@@ -304,7 +312,7 @@ def test_question_limit(tmp_path, monkeypatch):
             })
             limited = None
             for _ in range(6):
-                msg = ws.receive_json()
+                msg = _recv(ws)
                 if msg["type"] == "error" and msg["payload"].get("detail") == "question_limit":
                     limited = msg
                     break
@@ -313,3 +321,72 @@ def test_question_limit(tmp_path, monkeypatch):
 
     rs._redis = None
     accounts.reset_conn_for_tests()
+
+
+def _speech(ws):
+    """Collect one live speech: (start payload, segments)."""
+    start, segments = None, []
+    while True:
+        msg = ws.receive_json()
+        if msg["type"] == "speech_start":
+            start = msg["payload"]
+        elif msg["type"] == "speech_segment":
+            segments.append(msg["payload"])
+        elif msg["type"] == "speech_end":
+            return start, segments
+
+
+def test_live_speech_reaches_every_juror_once(client):
+    host, guest = _auth_headers(client, "host_juror"), _auth_headers(client, "guest_juror")
+    game = client.post(
+        "/games", headers=host, json={"scenario_id": "manor_poison", "expected_players": 2}
+    ).json()
+    assert game["stage"]["cast"]["prosecution"] == "vale"
+    game_id = game["game_id"]
+    seats = [
+        client.post(f"/games/{game_id}/join", headers=h, json={}).json()["player_id"]
+        for h in (host, guest)
+    ]
+    with (
+        client.websocket_connect(f"/ws/{game_id}/{seats[0]}") as one,
+        client.websocket_connect(f"/ws/{game_id}/{seats[1]}") as two,
+    ):
+        opening = one.receive_json()["payload"]["opening"]
+        assert opening["agent_id"] == "judge"
+        two.receive_json()
+
+        # Both press the button together, having heard nothing yet.
+        one.send_json({"type": "next_argument", "debate_round": 0})
+        two.send_json({"type": "next_argument", "debate_round": 0})
+        for ws in (one, two):
+            start, segments = _speech(ws)
+            assert (start["agent_id"], start["kind"]) == ("prosecution", "argument")
+            assert [s["emotion"] for s in segments] == ["confident", "grave"]
+            assert "[" not in " ".join(s["text"] for s in segments)
+            assert _recv(ws)["type"] == "argument"
+            assert _recv(ws)["payload"]["debate_round"] == 1
+
+        # A client cannot put words in counsel's mouth.
+        one.send_json({"type": "next_argument", "debate_round": 1, "spoken": {"text": "I confess."}})
+        start, segments = _speech(two)
+        assert start["agent_id"] == "defense"
+        assert start["debate_round"] == 2
+        assert "confess" not in " ".join(s["text"] for s in segments)
+        _recv_until(two, {"argument", "status"})
+
+    state = client.get(f"/games/{game_id}/state").json()
+    assert state["debate_round"] == 2
+
+    # The transcript keeps the emotions, so a reload can replay the speech.
+    with client.websocket_connect(f"/ws/{game_id}/{seats[0]}") as ws:
+        history = ws.receive_json()["payload"]
+        assert "opening" not in history
+        assert history["transcript"][0]["segments"][1]["intensity"] == 3
+
+
+def test_voice_config_and_guards(client):
+    assert client.get("/voice/config").json() == {"speak": "browser", "hear": False}
+    assert client.get("/voice/clips/" + "0" * 32).status_code == 404
+    assert client.post("/voice/hear", content=b"x").status_code == 401
+    headers = _auth_headers(client, "listener")
+    assert client.post("/voice/hear", headers=headers, content=b"x").status_code == 503

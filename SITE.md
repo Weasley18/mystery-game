@@ -5,15 +5,15 @@
 **Stitch project:** `8902697421525970392`
 
 ## Sitemap
-- [x] Home / docket (implemented in React from Stitch tokens)
-- [x] Lobby / antechamber
-- [x] Trial chamber (Stitch screen `404ebf13e12f4674840100f3334d8089`)
-- [x] Verdict overlay
+All screens share one live 3D courtroom. The camera moves between them.
+
+- [x] Sign-in: wide view of the empty court
+- [x] Home / docket: case files on the evidence table
+- [x] Briefing: the accused in the dock
+- [x] Trial: cut to each speaker, exhibits on the table, vote
+- [x] Verdict: lamps dim, the judge reads the truth, verdict sheet
 
 ## Breakpoints
-- **Desktop (>980px):** Full courtroom stage, overlay jury rail, three-column topbar / docket.
-- **Tablet (≤980px):** Stacked docket and lobby; courtroom gallery + rail in a column; 44px controls.
-- **Phone (≤640px):** Judge/defendant hidden; counsel fill a short gallery; full-width jury actions; safe-area padding.
-
-## Roadmap
-- Home screen generated as a dedicated Stitch frame (tokens already applied)
+- **Desktop (>860px):** Parchment panel beside the scene; jury materials open in a drawer.
+- **Phone and tablet (≤860px):** Panels rise from the bottom; drawer fills the screen.
+- **Short screens (≤520px high):** Compact captions and a one-line composer.

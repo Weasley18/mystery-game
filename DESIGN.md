@@ -25,4 +25,7 @@ Theatrical noir courtroom. High-contrast legal periodical on deep ink. Gravitas,
 - **Transcript slips:** Prosecution = brass left rail. Defense = slate rail. Juror = parchment card.
 
 ## 5. Layout Principles
-12-column cinematic grid, generous margins, 4px baseline. Negative space is the courtroom ink.
+The 3D courtroom is the page. Interface sits on it only where a decision is made: captions and actions at the foot, jury materials at the right edge. Parchment for documents, ink glass for controls. Faces stay clear of panels (`framing` in `Director.jsx`).
+
+## 6. Voices and emotion colours
+Prosecution `#e08c84`, defense `#d9b074`, the bench brass. The emotion of each line is shown beside the speaker's name.

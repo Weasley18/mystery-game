@@ -66,7 +66,9 @@ export function Director() {
     r.look = [0, 0];
     r.wish = [0, 0];
     // Cut between speakers; glide when moving through the building.
-    const cut = scene === "trial" && from.startsWith("trial") && name !== "room" && !reducedMotion();
+    // A camera that was just built (the quality changed) starts where it should be.
+    const rebuilt = !from && scene !== "door";
+    const cut = rebuilt || (scene === "trial" && from.startsWith("trial") && name !== "room" && !reducedMotion());
     if (cut || reducedMotion()) {
       r.position.set(...r.shot.from);
       r.target.set(...r.shot.to);

@@ -25,6 +25,44 @@ export function texture(url, { srgb = false, repeat = true, channel = 0, flipY =
   return textures.get(key);
 }
 
+/**
+ * A curve through the recorded poses instead of straight lines between them.
+ * At 20 poses a second, straight lines show as a faint stutter in the hands.
+ */
+class Curve extends THREE.Interpolant {
+  interpolate_(next, t0, t, t1) {
+    const { resultBuffer: out, sampleValues: v, valueSize: size } = this;
+    const last = v.length - size;
+    const b = next * size - size;
+    const c = next * size;
+    const a = Math.max(0, b - size);
+    const d = Math.min(last, c + size);
+    const x = (t - t0) / (t1 - t0);
+    const wa = ((2 - x) * x - 1) * x * 0.5;
+    const wb = ((3 * x - 5) * x * x + 2) * 0.5;
+    const wc = ((4 - 3 * x) * x + 1) * x * 0.5;
+    const wd = (x - 1) * x * x * 0.5;
+    for (let q = 0; q < size; q += 4) {
+      // The same turn can be written with either sign; keep to the one next door.
+      const turn = (at) => (v[at + q] * v[b + q] + v[at + q + 1] * v[b + q + 1] + v[at + q + 2] * v[b + q + 2] + v[at + q + 3] * v[b + q + 3] < 0 ? -1 : 1);
+      const sa = wa * turn(a);
+      const sc = wc * turn(c);
+      const sd = wd * turn(d);
+      let length = 0;
+      for (let k = q; k < q + 4; k += 1) {
+        out[k] = v[a + k] * sa + v[b + k] * wb + v[c + k] * sc + v[d + k] * sd;
+        length += out[k] * out[k];
+      }
+      length = Math.sqrt(length) || 1;
+      for (let k = q; k < q + 4; k += 1) out[k] /= length;
+    }
+    return out;
+  }
+}
+const curved = function (result) {
+  return new Curve(this.times, this.values, this.getValueSize(), result);
+};
+
 const CLIPS = "/stage/anims";
 let clipPack = null;
 
@@ -36,7 +74,8 @@ export function loadClips() {
   clipPack ??= Promise.all([
     fetch(`${CLIPS}.json`).then((r) => r.json()),
     fetch(`${CLIPS}.bin`).then((r) => r.arrayBuffer()),
-  ]).then(([head, data]) => {
+    fetch("/stage/strokes.json").then((r) => r.json()),
+  ]).then(([head, data, strokes]) => {
     const names = head.bones.map((name) => THREE.PropertyBinding.sanitizeNodeName(name));
     const clips = {};
     for (const [name, { frames, offset }] of Object.entries(head.clips)) {
@@ -49,7 +88,9 @@ export function loadClips() {
             values[f * 4 + k] = turns[(f * names.length + b) * 4 + k] / 32767;
           }
         }
-        return new THREE.QuaternionKeyframeTrack(`${bone}.quaternion`, times, values);
+        const track = new THREE.QuaternionKeyframeTrack(`${bone}.quaternion`, times, values);
+        track.createInterpolant = curved;
+        return track;
       });
       const at = offset + Math.ceil(turns.byteLength / 4) * 4;
       clips[name] = {
@@ -57,6 +98,8 @@ export function loadClips() {
         times,
         duration: (frames - 1) / head.fps,
         hips: new Float32Array(data.slice(at, at + frames * 12)),
+        hits: strokes[name].hits,
+        hands: new Int8Array(Uint8Array.from(atob(strokes[name].hands), (c) => c.charCodeAt(0)).buffer),
       };
     }
     return clips;
@@ -76,6 +119,6 @@ export function fitClip(name, clip, legs) {
   }
   return new THREE.AnimationClip(name, clip.duration, [
     ...clip.tracks,
-    new THREE.VectorKeyframeTrack("Bip01.position", clip.times, hips),
+    new THREE.VectorKeyframeTrack("Bip01.position", clip.times, hips, THREE.InterpolateSmooth),
   ]);
 }

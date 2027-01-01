@@ -80,6 +80,11 @@ Free, with no key and no quota. Everything runs on your own CPU.
   character has one base recording that fixes who they are. Every emotion joins an
   acted excerpt by the same actor to that base, so the delivery changes and the
   person does not. The same tag drives the mocap clip, the face and the camera.
+- **One clock:** lips, hands, face, captions and camera all follow the moment of the
+  line that is leaving the speakers, allowing for the delay of wireless headphones.
+  The server says how each word is pronounced (`app/voice/mouth.py`), the page hears
+  when each sound comes (`frontend/src/voice/align.js`), and motion capture is paced
+  so that gestures land on stressed words (`frontend/src/stage/body.js`).
 - **One character, one voice:** a character also keeps the engine they were first
   heard in. If a line's audio fails twice, it is shown as a caption rather than
   spoken by a stranger.

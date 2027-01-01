@@ -2,11 +2,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { useFrame } from "@react-three/fiber";
 import * as SkeletonUtils from "three/addons/utils/SkeletonUtils.js";
-import { fitClip, loadClips, useModel } from "./loaders.js";
+import { Body } from "./body.js";
+import { loadClips, useModel } from "./loaders.js";
 import { FACES, TALK, strengthOf } from "./faces.js";
 import { WOMEN, headOf } from "./places.js";
 import { stage, useStage } from "./store.js";
-import { VISEMES } from "../voice/visemes.js";
+import { VISEMES } from "../voice/track.js";
 import { performance_ } from "../voice/player.js";
 
 const STANDING_HIPS = 0.905;
@@ -66,73 +67,56 @@ function useBody(id) {
   }, [scene]);
 }
 
-/** Plays mocap with cross-fades. `play(name)` is safe to call every frame. */
 function usePerformer(person, first) {
   const [performer, setPerformer] = useState(null);
   useEffect(() => {
+    let body = null;
     let live = true;
-    const mixer = new THREE.AnimationMixer(person.body);
-    const actions = new Map();
-    let current = null;
     loadClips().then((clips) => {
       if (!live) return;
-      const play = (name, fade = 0.5) => {
-        if (current?.name === name || !clips[name]) return;
-        if (!actions.has(name)) actions.set(name, mixer.clipAction(fitClip(name, clips[name], person.legs)));
-        const action = actions.get(name);
-        action.reset().setEffectiveWeight(1).play();
-        // Mid-gesture starts keep repeats from looking like repeats.
-        action.time = current ? Math.random() * clips[name].duration * 0.6 : Math.random() * 2;
-        if (current) action.crossFadeFrom(current.action, fade, false);
-        current = { name, action };
-      };
-      play(first);
-      setPerformer({ mixer, play });
+      body = new Body(person.body, person.legs, clips);
+      body.rest(first);
+      setPerformer(body);
     });
     return () => {
       live = false;
-      mixer.stopAllAction();
-      mixer.uncacheRoot(person.body);
+      body?.dispose();
     };
   }, [person, first]);
   return performer;
 }
 
-const pickOne = (list) => list[Math.floor(Math.random() * list.length)];
-
 /** What a character does, given who is speaking. */
 function direct(role, id, memory) {
-  const { speaking, line, thinking } = stage.get();
-  const talking = speaking === role && line;
+  const { speaking, thinking } = stage.get();
+  // The body follows the sound, not the text: a line can be known long before it is heard.
+  const talking = performance_.role === role;
   const woman = WOMEN.has(id);
+  const { emotion } = performance_;
   if (role === "judge") {
-    return { clip: "sit_judge", face: talking ? line.emotion : "stern", watch: talking ? "jury" : speaking };
+    return { clip: "sit_judge", face: talking ? emotion : "stern", watch: talking ? "jury" : speaking === role ? "jury" : speaking };
   }
   if (role === "defendant") {
     const accused = speaking === "prosecution" || speaking === "judge";
     return { clip: woman ? "idle_nervous" : "idle_nervous_m", face: accused ? "afraid" : "attentive", watch: speaking ?? "floor" };
   }
   if (role === "bailiff") return { clip: "idle_m", face: "neutral", watch: speaking ?? "jury" };
-  if (talking) {
-    const key = `${line.id}:${line.index}`;
-    if (memory.line !== key) {
-      memory.line = key;
-      const options = TALK[line.emotion] ?? TALK.measured;
-      memory.talk = options.includes(memory.talk) ? memory.talk : pickOne(options);
-    }
-    return { clip: memory.talk, face: line.emotion, watch: "jury" };
+  if (talking) return { talk: TALK[emotion] ?? TALK.measured, face: emotion, watch: "jury" };
+  // Someone asked a question stays in thought until their voice comes.
+  if (thinking === role || (speaking === role && memory.was === "thinking")) {
+    return { clip: "thinking", face: "attentive", watch: "jury" };
   }
-  if (thinking === role) return { clip: "thinking", face: "attentive", watch: "jury" };
-  if (speaking === "prosecution" || speaking === "defense") {
+  if (speaking && speaking !== role) {
+    if (speaking === "judge") return { clip: woman ? "idle_f" : "idle_m", face: "attentive", watch: speaking };
     return { clip: woman ? "listen2" : "listen", face: "doubtful", watch: speaking };
   }
-  return { clip: woman ? "idle_f" : "idle_m", face: "attentive", watch: speaking ?? "jury" };
+  return { clip: woman ? "idle_f" : "idle_m", face: "attentive", watch: "jury" };
 }
 
 export function Actor({ role, id, at, turn, onPick }) {
   const person = useBody(id);
   const performer = usePerformer(person, role === "judge" ? "sit_judge" : WOMEN.has(id) ? "idle_f" : "idle_m");
-  const memory = useRef({ blinkAt: 1 + Math.random() * 3, dartAt: 0, dart: [0, 0], look: null, face: {}, line: null, talk: null });
+  const memory = useRef({ blinkAt: 1 + Math.random() * 3, dartAt: 0, dart: [0, 0], look: null, face: {}, was: null, resting: false });
   const pickable = useStage((s) => s.pickable);
   const [hover, setHover] = useState(false);
 
@@ -147,8 +131,12 @@ export function Actor({ role, id, at, turn, onPick }) {
     const now = clock.elapsedTime;
     const m = memory.current;
     const act = direct(role, id, m);
-    performer.play(act.clip);
-    performer.mixer.update(delta);
+    const talking = performance_.role === role;
+    const beat = talking ? performance_.beat : 0;
+    if (act.talk) performer.talk(act.talk, performance_.track, performance_.time);
+    else performer.rest(act.clip);
+    m.was = act.clip;
+    performer.update(delta);
     person.body.updateMatrixWorld(true);
 
     // -- gaze
@@ -166,6 +154,8 @@ export function Actor({ role, id, at, turn, onPick }) {
     const goal = m.goal ?? (m.goal = new THREE.Vector3());
     goal.copy(m.look);
     if (angle > limit) goal.lerp(front, (angle - limit) / angle).normalize();
+    // The head dips on the words that matter.
+    goal.y -= beat * (role === "judge" ? 0.1 : 0.085);
     const follow = act.watch === "floor" ? 0.6 : 0.82;
     aim(person.neck, person.forward.neck, goal, follow * 0.35);
     aim(person.head, person.forward.head, goal, follow * 0.75);
@@ -190,15 +180,19 @@ export function Actor({ role, id, at, turn, onPick }) {
 
     // -- face
     let blink = 0;
+    // People blink as a phrase ends.
+    const resting = talking && performance_.track?.restingAt(performance_.time);
+    if (resting && !m.resting && Math.random() < 0.6) m.blinkAt = Math.min(m.blinkAt, now);
+    m.resting = resting;
     if (now > m.blinkAt) {
       const t = (now - m.blinkAt) / 0.17;
       blink = t < 1 ? Math.sin(t * Math.PI) : 0;
       if (t >= 1) m.blinkAt = now + (Math.random() < 0.18 ? 0.14 : 1.8 + Math.random() * 3.6);
     }
-    const talking = performance_.role === role;
     const strength = talking ? strengthOf(performance_.intensity) : 1;
     const wanted = FACES[act.face] ?? FACES.neutral;
     const ease = 1 - Math.exp(-delta * 7);
+    const fading = Math.exp(-delta * 20); // cut off in mid-word
     for (const mesh of person.face) {
       const { morphTargetDictionary: names, morphTargetInfluences: values } = mesh;
       for (const name in names) {
@@ -206,6 +200,7 @@ export function Actor({ role, id, at, turn, onPick }) {
         let goalValue = (wanted[name] ?? 0) * strength;
         // A smile or frown must not fight the lips while they form words.
         if (talking && name.startsWith("mouth")) goalValue *= 0.6;
+        if (name.startsWith("browOuterUp") || name === "browInnerUp") goalValue += beat * 0.28;
         const value = (m.face[name] ?? 0) + (goalValue - (m.face[name] ?? 0)) * ease;
         m.face[name] = value;
         values[names[name]] = name.startsWith("eyeBlink") ? Math.max(value, blink) : Math.min(1, value);
@@ -213,12 +208,11 @@ export function Actor({ role, id, at, turn, onPick }) {
       VISEMES.forEach((name, i) => {
         const slot = names[`v_${name}`];
         if (slot === undefined) return;
-        const target = talking ? performance_.mouth[i] * 0.92 : 0;
-        values[slot] += (target - values[slot]) * (1 - Math.exp(-delta * 26));
+        // Already smooth in time, and any extra easing here would lag the voice.
+        values[slot] = talking ? performance_.mouth[i] * 0.92 : values[slot] * fading;
       });
       if (names.jawOpen !== undefined) {
-        const jaw = talking ? Math.min(0.22, performance_.level * 0.24) : 0;
-        values[names.jawOpen] += (jaw - values[names.jawOpen]) * (1 - Math.exp(-delta * 20));
+        values[names.jawOpen] = talking ? Math.min(0.24, performance_.jaw * 0.24) : values[names.jawOpen] * fading;
       }
     }
   });
@@ -270,10 +264,10 @@ export function Spectator({ id, at, turn, pose, animate }) {
     if (!performer) return;
     tick.current += 1;
     if (!animate) {
-      if (!posed.current) performer.mixer.update(0.1);
+      if (!posed.current) performer.update(0.1);
       posed.current = true;
     } else if (tick.current % 3 === 0) {
-      performer.mixer.update(Math.min(0.2, delta * 3));
+      performer.update(Math.min(0.2, delta * 3));
     }
   });
   return (

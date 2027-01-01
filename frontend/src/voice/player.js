@@ -7,8 +7,11 @@
  * lines join without gaps. When the server has no voice, the browser's own
  * speech is used and shaped by emotion. A character keeps whichever voice they
  * were first heard in: one line in another voice sounds like another person.
+ *
+ * Lips, face, hands, captions and camera all read one clock: the moment of the
+ * line that is leaving the speakers right now. Nothing else starts a movement.
  */
-import { VISEMES, expectedSeconds, mouthScript } from "./visemes.js";
+import { Track, VISEMES } from "./track.js";
 
 /** How the browser's own voice is bent towards each emotion. */
 const BROWSER_DELIVERY = {
@@ -25,16 +28,32 @@ const BROWSER_DELIVERY = {
 };
 const BEAT = { grave: 0.34, hushed: 0.3, sympathetic: 0.24, indignant: 0.16 };
 const START_CUSHION = 0.06;
+/** The body begins to move this long before the voice, as people do. */
+const WIND_UP = 0.3;
+/** Lips lead the sound slightly, and the next frame takes a moment to appear. */
+const LIPS_LEAD = 0.035;
+/** A line whose voice is slow to come is shown as text after this long. */
+const READ_AHEAD = 0.35;
+/** The next line is put on the clock this long before the current one ends. */
+const HAND_OVER = 0.3;
 /** A clip that fails within this many seconds is asked for again. */
 const RETRY_WITHIN = 5;
 
-/** Read every frame by the 3D characters. Mutated in place, never re-created. */
+/**
+ * What the speaker is doing at this instant. `speech.frame()` fills it once per
+ * picture, before the 3D characters read it. Mutated in place, never re-created.
+ */
 export const performance_ = {
+  /** Who is making sound, or about to within WIND_UP. */
   role: null,
   emotion: "measured",
   intensity: 2,
-  level: 0,
+  /** The line the body is playing: its track, and seconds into it (negative in the wind-up). */
+  track: null,
+  time: 0,
   mouth: new Float32Array(VISEMES.length),
+  jaw: 0,
+  beat: 0,
 };
 
 export class SpeechPlayer {
@@ -45,6 +64,9 @@ export class SpeechPlayer {
     this.onSpeaker = onSpeaker;
     this.queue = [];
     this.current = null;
+    this.takes = []; // lines on the clock: the one being heard, then the next
+    this.ticker = null;
+    this.clock = { heard: 0, at: 0 };
     this.muted = false;
     this.context = null;
     this.panners = {};
@@ -113,7 +135,7 @@ export class SpeechPlayer {
   add(id, line) {
     const speech = this.#find(id);
     if (!speech) return;
-    const entry = { ...line, script: mouthScript(line.text) };
+    const entry = { ...line };
     if (this.#wantsClip(speech.role, line)) entry.audio = this.#fetch(line.clip);
     speech.lines.push(entry);
     speech.wake?.();
@@ -132,12 +154,10 @@ export class SpeechPlayer {
     for (const each of [speech, ...this.queue]) hangUp(each);
     this.queue = [];
     this.current = null;
-    speech?.cancel?.();
+    this.#clear();
     speech?.wake?.();
-    performance_.role = null;
     if (speech) this.onSpeaker(null);
     window.speechSynthesis?.cancel();
-    this.#rest();
   }
 
   /** End the current speech early and go on to whatever is queued. */
@@ -146,7 +166,7 @@ export class SpeechPlayer {
     if (!speech) return;
     speech.skipped = true;
     hangUp(speech);
-    speech.cancel?.();
+    this.#clear();
     speech.wake?.();
     window.speechSynthesis?.cancel();
   }
@@ -164,40 +184,149 @@ export class SpeechPlayer {
     const speech = this.queue.shift();
     if (!speech) return;
     this.current = speech;
+    const gone = () => this.current !== speech || speech.skipped;
     this.onSpeaker(speech.role);
-    for (let i = 0; this.current === speech && !speech.skipped; i += 1) {
-      while (!speech.lines[i] && !speech.ended && this.current === speech && !speech.skipped) {
+    let take = null;
+    for (let i = 0; !gone(); i += 1) {
+      while (!speech.lines[i] && !speech.ended && !gone()) {
         await new Promise((resolve) => (speech.wake = resolve));
       }
       const line = speech.lines[i];
-      if (!line || this.current !== speech || speech.skipped) break;
-      this.onLine({ role: speech.role, id: speech.id, index: i, ...line });
-      performance_.role = speech.role;
-      performance_.emotion = line.emotion;
-      performance_.intensity = line.intensity;
-      await this.#perform(speech, line);
-      this.#rest();
-      if (speech.lines[i + 1] || !speech.ended) {
-        await pause(BEAT[line.emotion] ?? 0.12);
-      }
+      if (!line || gone()) break;
+      const rest = take ? (BEAT[take.line.emotion] ?? 0.12) : 0;
+      take = new Take(speech, line, i, take, rest);
+      this.takes.push(take);
+      this.#tick();
+      await this.#perform(take);
+      // Move on a little early, so the next line can be placed exactly.
+      await take.nearlyOver;
     }
+    await take?.over;
     if (this.current !== speech) return;
     this.current = null;
     if (this.queue.length) {
       await pause(0.35);
       this.#run();
     } else {
-      performance_.role = null;
+      this.#rest();
       this.onSpeaker(null);
     }
   }
 
+  #clear() {
+    for (const take of this.takes) take.finish();
+    this.takes = [];
+    clearInterval(this.ticker);
+    this.ticker = null;
+    this.#rest();
+  }
+
   #rest() {
-    performance_.level = 0;
+    performance_.role = null;
+    performance_.track = null;
+    performance_.jaw = 0;
+    performance_.beat = 0;
     performance_.mouth.fill(0);
   }
 
-  async #perform(speech, line) {
+  // -- the clock ----------------------------------------------------------------
+
+  /**
+   * The moment of the audio timeline that is audible now. Sound leaves the
+   * speakers after it was "played": a few ms on a laptop, a quarter of a second
+   * on wireless headphones. The browser reports it in steps, so it is smoothed.
+   */
+  #heard() {
+    const ctx = this.context;
+    const at = now();
+    const delay = ctx.outputLatency || ctx.baseLatency || 0;
+    let measured = ctx.currentTime - delay;
+    const stamp = ctx.getOutputTimestamp?.();
+    if (stamp?.performanceTime > 0 && stamp.contextTime > 0) {
+      const audible = stamp.contextTime + (at - stamp.performanceTime / 1000);
+      // Some browsers report nonsense here; believe it only if it is plausible.
+      if (audible <= ctx.currentTime + 0.02 && audible > ctx.currentTime - 0.6) measured = audible;
+    }
+    const { clock } = this;
+    const expected = clock.heard + (at - clock.at);
+    const off = measured - expected;
+    clock.heard = Math.abs(off) > 0.1 ? measured : expected + off * 0.06;
+    clock.at = at;
+    return clock.heard;
+  }
+
+  /**
+   * Starts lines, moves captions, ends lines. A timer rather than animation
+   * frames: it keeps going in a hidden tab, so a speech never freezes half way.
+   */
+  #tick() {
+    this.ticker ??= setInterval(() => this.#tick(), 16);
+    while (this.takes.length) {
+      const [take] = this.takes;
+      const t = take.time();
+      take.waiting ??= now();
+      if (!take.shown && ((t !== null && t >= -0.05) || (t === null && now() - take.waiting > READ_AHEAD))) {
+        take.shown = true;
+        this.onLine({ role: take.speech.role, id: take.speech.id, index: take.index, ...take.line, audio: undefined });
+      }
+      if (take.shown && t !== null) {
+        const count = take.track.saidAt(t + LIPS_LEAD);
+        if (count !== take.count) this.onWord((take.count = count));
+      }
+      const length = take.length();
+      if (!take.ended && (length === null || t === null || t < length)) {
+        if (length !== null && t !== null && t > length - HAND_OVER) take.almost();
+        return;
+      }
+      if (take.shown) this.onWord(take.line.text.length);
+      take.finish();
+      this.takes.shift();
+    }
+    clearInterval(this.ticker);
+    this.ticker = null;
+  }
+
+  /** Called once per picture by the stage. */
+  frame() {
+    const p = performance_;
+    let sounding = null;
+    let leading = null;
+    for (const take of this.takes) {
+      const t = take.time();
+      if (t === null) break;
+      const length = take.length();
+      if (t >= -WIND_UP) leading = take;
+      if (t >= -0.1 && (length === null || t <= length)) sounding ??= take;
+    }
+    if (!leading) {
+      // Between two lines the speaker holds; only the mouth rests.
+      p.mouth.fill(0);
+      p.jaw = 0;
+      p.beat = 0;
+      if (!this.takes.length && !this.current) p.role = null;
+      if (p.track) p.time = Infinity;
+      return;
+    }
+    p.role = leading.speech.role;
+    p.emotion = leading.line.emotion;
+    p.intensity = leading.line.intensity;
+    p.track = leading.track;
+    p.time = leading.time() + LIPS_LEAD;
+    if (sounding) {
+      const t = sounding.time() + LIPS_LEAD;
+      p.jaw = sounding.track.mouthAt(t, p.mouth);
+      p.beat = sounding.track.beatAt(t);
+    } else {
+      p.mouth.fill(0);
+      p.jaw = 0;
+      p.beat = 0;
+    }
+  }
+
+  // -- one line -------------------------------------------------------------------
+
+  async #perform(take) {
+    const { speech, line } = take;
     const { role } = speech;
     const gone = () => this.current !== speech || speech.skipped;
     if (this.#wantsClip(role, line)) {
@@ -205,7 +334,7 @@ export class SpeechPlayer {
       for (let attempt = 0; attempt < 2; attempt += 1) {
         line.audio ??= this.#fetch(line.clip);
         try {
-          if (await this.#playClip(speech, line)) {
+          if (await this.#playClip(take)) {
             this.heardFrom[role] = "server";
             this.serverSpoke = true;
             return;
@@ -218,16 +347,20 @@ export class SpeechPlayer {
         if (now() - started > RETRY_WITHIN) break;
       }
     }
+    // These cannot be placed ahead of time, so they wait for the line before.
+    await take.previous?.over;
+    await pause(take.rest);
+    if (gone()) return;
     // Once the server's voices are known to work, a line that fails is only read.
     const voice = this.heardFrom[role] ?? (line.clip && (this.serverSpoke || !this.context) ? "server" : "browser");
     if (!this.muted && window.speechSynthesis && voice === "browser") {
-      if (await this.#playBrowserVoice(speech, line)) {
+      if (await this.#playBrowserVoice(take)) {
         this.heardFrom[role] = "browser";
         return;
       }
     }
     if (gone()) return;
-    await this.#playSilently(speech, line);
+    this.#playSilently(take);
   }
 
   #wantsClip(role, line) {
@@ -252,7 +385,7 @@ export class SpeechPlayer {
     return { response, whole, abort };
   }
 
-  #chain(role) {
+  #voiceOf(role) {
     if (!this.panners[role]) {
       const panner = this.context.createPanner();
       panner.panningModel = "HRTF";
@@ -264,73 +397,93 @@ export class SpeechPlayer {
       panner.connect(this.room);
       this.panners[role] = panner;
     }
-    const meter = this.context.createAnalyser();
-    meter.fftSize = 512;
-    meter.connect(this.panners[role]);
-    return meter;
+    return this.panners[role];
   }
 
-  async #playClip(speech, line) {
-    const { response, whole, abort } = line.audio;
+  /** Resolves once the line is on the clock; true if there is sound. */
+  async #playClip(take) {
+    const { line, speech, track } = take;
+    const { response, whole } = line.audio;
     const ctx = this.context;
-    const meter = this.#chain(speech.role);
+    const bus = this.#voiceOf(speech.role);
     const sources = new Set();
-    const envelope = new Envelope();
-    const state = { startAt: null, endAt: 0, complete: false, stopped: false };
-    speech.cancel = () => {
-      state.stopped = true;
-      abort.abort();
+    let startAt = null;
+    let endAt = 0;
+    take.silence = () => {
       for (const source of sources) source.stop();
     };
-
     const schedule = (buffer) => {
       const source = ctx.createBufferSource();
       source.buffer = buffer;
-      source.connect(meter);
-      const at = Math.max(state.endAt, ctx.currentTime + START_CUSHION);
-      state.startAt ??= at;
-      envelope.append(buffer.getChannelData(0), buffer.sampleRate, at - state.startAt);
+      source.connect(bus);
+      // Exactly one breath after the line before, if the sound is here in time.
+      const wanted = startAt === null ? take.earliest(ctx) : endAt;
+      const at = Math.max(wanted, ctx.currentTime + START_CUSHION);
+      const late = startAt === null ? 0 : at - endAt;
+      if (late > 0.001) track.hear(new Float32Array(Math.round(late * buffer.sampleRate)), buffer.sampleRate, false);
       source.start(at);
-      state.endAt = at + buffer.duration;
+      endAt = at + buffer.duration;
       sources.add(source);
       source.onended = () => sources.delete(source);
+      if (startAt === null) {
+        startAt = at;
+        take.endAt = endAt;
+        take.time = () => this.#heard() - startAt;
+      }
+      take.endAt = endAt;
     };
 
     const ready = await whole;
-    if (state.stopped) return true;
-    let pump = Promise.resolve();
+    if (take.ended) return true;
     if (ready) {
       schedule(ready);
-      state.complete = true;
-    } else {
-      const res = await response;
-      pump = readPcm(res, ctx, (buffer) => !state.stopped && schedule(buffer)).finally(() => {
-        state.complete = true;
+      take.length = () => endAt - startAt;
+      this.#listenAhead(take, ready);
+      return true;
+    }
+    const res = await response;
+    await new Promise((resolve, reject) => {
+      readPcm(res, ctx, (buffer) => {
+        if (take.ended) return;
+        schedule(buffer);
+        track.hear(buffer.getChannelData(0), buffer.sampleRate, false);
+        resolve();
+      }).then(() => {
+        if (startAt !== null) {
+          track.hear(new Float32Array(0), 24000, true);
+          take.length = () => endAt - startAt;
+        }
+        resolve();
+      }, (error) => {
+        // Cut off half way: what arrived is still played to its end.
+        if (startAt !== null) take.length = () => endAt - startAt;
+        reject(error);
       });
-      pump.catch(() => {});
-    }
-
-    const guess = expectedSeconds(line.script);
-    await this.#animate(speech, line, meter, () => {
-      if (state.stopped) return null;
-      if (state.startAt === null) return state.complete ? null : 0;
-      const now = ctx.currentTime - state.startAt;
-      if (state.complete && ctx.currentTime >= state.endAt) return null;
-      const spoken = envelope.activeUntil(now);
-      return Math.min(1, spoken / (state.complete ? envelope.active : Math.max(guess, envelope.active)));
+    }).catch((error) => {
+      if (startAt === null) throw error;
     });
-    meter.disconnect();
-    speech.cancel = null;
-    if (state.startAt === null && !state.stopped) {
-      await pump; // surfaces the network error
-      return false;
-    }
-    return true;
+    return startAt !== null || take.ended;
+  }
+
+  /** A finished clip is analysed in slices, well ahead of the sound, so no picture is late. */
+  #listenAhead({ track }, buffer) {
+    const samples = buffer.getChannelData(0);
+    const size = Math.round(buffer.sampleRate * 0.6);
+    let at = 0;
+    const slice = () => {
+      const last = at + size >= samples.length;
+      track.hear(samples.subarray(at, at + size), buffer.sampleRate, last);
+      at += size;
+      if (!last) setTimeout(slice, 8);
+    };
+    slice();
   }
 
   // -- the browser's own voice -----------------------------------------------
 
-  #playBrowserVoice(speech, line) {
+  /** Resolves once it speaks (true) or has failed to (false). */
+  #playBrowserVoice(take) {
+    const { speech, line, track } = take;
     const synth = window.speechSynthesis;
     const voice = this.#browserVoice(speech.role, line);
     if (!voice) return Promise.resolve(false);
@@ -343,37 +496,46 @@ export class SpeechPlayer {
       say.rate = clamp(1 + (shape.rate - 1) * push, 0.6, 1.6);
       say.pitch = clamp(voice.pitch * (1 + (shape.pitch - 1) * push), 0.1, 2);
       say.volume = shape.volume ?? 1;
-      let progress = 0;
       let state = "waiting";
-      let started = 0;
-      const seconds = expectedSeconds(line.script, say.rate) * 1.12;
+      let begun = 0;
+      let ahead = 0; // how far the guess is from the words the browser reports
+      let eased = 0;
+      track.guess(track.guess().length / say.rate);
       const finish = (spoke) => {
         if (state === "done") return;
         const heard = state === "speaking" || spoke;
         state = "done";
+        take.finish();
         resolve(heard);
       };
       say.onstart = () => {
         state = "speaking";
-        started = now();
-        this.#animate(speech, line, null, () => {
-          if (state !== "speaking") return null;
-          progress = Math.max(progress, Math.min(0.99, (now() - started) / seconds));
-          return progress;
-        });
+        begun = now();
+        take.time = () => {
+          eased += (ahead - eased) * 0.08;
+          return Math.min(track.length, now() - begun + eased);
+        };
+        resolve(true);
       };
       say.onboundary = (event) => {
-        const word = line.script.words.find((w) => w.end > event.charIndex);
-        if (word) progress = Math.max(word.from, progress - 0.04);
+        const word = track.words.find((w) => w.end > event.charIndex);
+        if (word) ahead = word.from - (now() - begun);
       };
       say.onend = () => finish(true);
-      say.onerror = () => finish(false);
-      speech.cancel = () => {
-        finish(true);
-        synth.cancel();
+      say.onerror = () => {
+        if (state === "waiting") {
+          state = "done";
+          resolve(false);
+        } else finish(true);
       };
+      take.silence = () => synth.cancel();
       // Some browsers accept speech and then never say it.
-      setTimeout(() => state === "waiting" && (synth.cancel(), finish(false)), 2500);
+      setTimeout(() => {
+        if (state !== "waiting") return;
+        state = "done";
+        synth.cancel();
+        resolve(false);
+      }, 2500);
       synth.speak(say);
     });
   }
@@ -406,104 +568,54 @@ export class SpeechPlayer {
 
   // -- no sound: lips and captions still move ----------------------------------
 
-  async #playSilently(speech, line) {
-    const seconds = Math.max(1.2, line.text.length / 17);
-    const started = now();
-    let cancelled = false;
-    speech.cancel = () => (cancelled = true);
-    await this.#animate(speech, line, null, () => {
-      const t = (now() - started) / seconds;
-      return cancelled || t >= 1 ? null : t;
-    });
-    speech.cancel = null;
+  #playSilently(take) {
+    const begun = now();
+    take.track.guess(Math.max(1.2, take.line.text.length / 17));
+    take.time = () => now() - begun;
+    take.length = () => take.track.length;
+  }
+}
+
+/** One line on the clock. `time()` is null until it is known when it starts. */
+class Take {
+  constructor(speech, line, index, previous, rest) {
+    this.speech = speech;
+    this.line = line;
+    this.index = index;
+    this.previous = previous;
+    this.rest = rest;
+    this.track = new Track(line.text, line.said);
+    this.nearlyOver = new Promise((resolve) => (this.almost = resolve));
+    this.over = new Promise((resolve) => (this.settle = resolve));
+    this.ended = false;
   }
 
-  // -- lips and captions ---------------------------------------------------------
+  time() {
+    return null;
+  }
 
-  /** Calls `where()` each frame for progress 0..1, until it returns null. */
-  #animate(speech, line, meter, where) {
-    const samples = meter && new Float32Array(meter.fftSize);
-    const { shapes, words } = line.script;
-    let shapeAt = 0;
-    let wordAt = -1;
-    return new Promise((resolve) => {
-      let settled = false;
-      const step = () => {
-        if (settled) return;
-        const at = this.current === speech ? where() : null;
-        if (at === null) {
-          settled = true;
-          clearInterval(timer);
-          this.onWord(line.text.length);
-          resolve();
-          return;
-        }
-        let level = 0.55;
-        if (meter) {
-          meter.getFloatTimeDomainData(samples);
-          let sum = 0;
-          for (const s of samples) sum += s * s;
-          level = Math.min(1, Math.sqrt(sum / samples.length) * 7);
-        }
-        performance_.level += (level - performance_.level) * 0.5;
-        while (shapes[shapeAt + 1] && at >= shapes[shapeAt].to) shapeAt += 1;
-        while (shapeAt > 0 && at < shapes[shapeAt].from) shapeAt -= 1;
-        const open = Math.min(1, performance_.level * 2.2);
-        const mouth = performance_.mouth;
-        for (let i = 0; i < mouth.length; i += 1) mouth[i] *= 0.62;
-        const shape = shapes[shapeAt];
-        if (shape && at > 0) {
-          const next = shapes[shapeAt + 1];
-          const phase = clamp((at - shape.from) / (shape.to - shape.from || 1), 0, 1);
-          mouth[shape.index] = Math.max(mouth[shape.index], open * (1 - phase * 0.5));
-          if (next) mouth[next.index] = Math.max(mouth[next.index], open * phase * 0.6);
-        }
-        while (words[wordAt + 1] && at >= words[wordAt + 1].from) wordAt += 1;
-        this.onWord(wordAt >= 0 ? words[wordAt].end : 0);
-      };
-      // A timer rather than animation frames: it keeps going in a hidden tab,
-      // so a speech never freezes half way.
-      const timer = setInterval(step, 16);
-      step();
-    });
+  length() {
+    return null;
+  }
+
+  /** When this line may start, on the audio clock. */
+  earliest(ctx) {
+    return this.previous?.endAt ? this.previous.endAt + this.rest : ctx.currentTime;
+  }
+
+  finish() {
+    if (this.ended) return;
+    this.ended = true;
+    this.silence?.();
+    this.previous = null;
+    this.almost();
+    this.settle();
   }
 }
 
 /** Cancel audio nobody will hear, so the server can move on to the next speaker. */
 function hangUp(speech) {
   for (const line of speech?.lines ?? []) line.audio?.abort.abort();
-}
-
-/** Tracks how much of a clip is sound rather than silence. */
-class Envelope {
-  frames = [];
-  active = 0;
-  peak = 0.02;
-
-  append(samples, rate, offset) {
-    const size = Math.round(rate / 100);
-    for (let i = 0; i < samples.length; i += size) {
-      let sum = 0;
-      const end = Math.min(samples.length, i + size);
-      for (let j = i; j < end; j += 1) sum += samples[j] * samples[j];
-      const loud = Math.sqrt(sum / (end - i || 1));
-      this.peak = Math.max(this.peak, loud);
-      if (loud > this.peak * 0.09) this.active += (end - i) / rate;
-      this.frames.push({ at: offset + i / rate, active: this.active });
-    }
-  }
-
-  activeUntil(time) {
-    let low = 0;
-    let high = this.frames.length - 1;
-    if (high < 0 || time <= 0) return 0;
-    while (low < high) {
-      const mid = (low + high + 1) >> 1;
-      if (this.frames[mid].at <= time) low = mid;
-      else high = mid - 1;
-    }
-    return this.frames[low].active;
-  }
 }
 
 async function readPcm(response, context, onBuffer) {

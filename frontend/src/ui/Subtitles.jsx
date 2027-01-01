@@ -17,7 +17,6 @@ export default function Subtitles({ names, asked, waiting }) {
       said.current.textContent = line.text.slice(0, count);
       rest.current.textContent = line.text.slice(count);
     };
-    show(0);
     return onWord(show);
   }, [line]);
 

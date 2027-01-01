@@ -109,25 +109,53 @@ function Ears() {
   useEffect(() => {
     for (const role of Object.keys(PLACES)) speech.place(role, ...headOf(role));
   }, []);
+  // Before anything else in the picture, so everyone acts on the same instant.
+  useFrame(() => speech.frame(), -1);
   useFrame(() => speech.listenFrom(camera.position, camera.getWorldDirection(ahead)));
   return null;
 }
 const ahead = new THREE.Vector3();
 
-/** Steps quality down once if the machine cannot keep up. */
+const SMOOTH = 50; // pictures a second; below this, lips and hands look late
+const SHARPNESS = [1, 0.85, 0.72, 0.6];
+
+/**
+ * Keeps movement smooth. A picture drawn late is a mouth out of step with its
+ * voice, so sharpness goes first, in small steps, and only then the effects.
+ */
 function Watchdog() {
-  const meter = useRef({ frames: 0, seconds: 0, slow: 0 });
+  const { setDpr } = useThree();
+  const meter = useRef({ frames: 0, seconds: 0, slow: 0, step: 0, before: 0 });
   useFrame((_, delta) => {
     const m = meter.current;
     if (document.hidden || delta > 0.5) return;
     m.frames += 1;
     m.seconds += delta;
-    if (m.seconds < 2.5) return;
+    if (m.seconds < 1.5) return;
     const rate = m.frames / m.seconds;
-    meter.current = { frames: 0, seconds: 0, slow: rate < 26 ? m.slow + 1 : 0 };
-    const { quality, qualityPinned } = stage.get();
-    if (meter.current.slow >= 3 && !qualityPinned && quality !== "low") {
-      meter.current.slow = 0;
+    m.frames = m.seconds = 0;
+    const { quality, qualityPinned, speaking } = stage.get();
+    m.slow = rate < (speaking ? SMOOTH : 30) ? m.slow + 1 : 0;
+    if (m.slow < 2) return;
+    m.slow = 0;
+    const [least, most] = DENSITY[quality];
+    const full = Math.min(most, Math.max(least, window.devicePixelRatio || 1));
+    // If giving up sharpness did not help, something else is the limit, such as
+    // a battery saver holding the screen to 30 pictures a second. Take it back.
+    const helps = !m.step || rate > m.before * 1.06;
+    if (helps && m.step < SHARPNESS.length - 1) {
+      m.before = rate;
+      m.step += 1;
+      setDpr(full * SHARPNESS[m.step]);
+      return;
+    }
+    if (!helps && m.step < SHARPNESS.length) {
+      m.step = SHARPNESS.length;
+      setDpr(full);
+    }
+    // This rebuilds the picture, so never in the middle of a speech.
+    if (!qualityPinned && !speaking && quality !== "low" && rate < 30) {
+      m.step = 0;
       stage.set({ quality: quality === "high" ? "medium" : "low" });
     }
   });

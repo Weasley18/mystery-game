@@ -27,6 +27,7 @@ from app.speech import tagged_text
 from app.tts.emotion import Emotion
 from app.tts.ssml import Segment
 from app.voice import voice
+from app.voice.mouth import shapes_for
 from app.voice.service import IDLE, LIVE_OPENING, Line, priority_of
 
 log = logging.getLogger(__name__)
@@ -116,6 +117,7 @@ def _public(segment: Segment, clip: str | None) -> dict:
         "emotion": segment.emotion.value,
         "intensity": segment.intensity,
         "clip": clip,
+        "said": shapes_for(segment.text),
     }
 
 

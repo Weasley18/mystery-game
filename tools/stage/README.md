@@ -19,6 +19,7 @@ python tools/stage/textures.py
 # People
 python tools/stage/characters.py vale && node tools/stage/optimize.mjs vale
 python tools/stage/animations.py
+python tools/stage/strokes.py                       # when each gesture lands; rerun after any change to the clips
 ```
 
 **New character:** add a line to `CAST` in `characters.py`, run the two "people"

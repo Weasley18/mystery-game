@@ -3,19 +3,27 @@ import { API_HTTP } from "../lib/api.js";
 import { WOMEN } from "../stage/places.js";
 import { stage } from "../stage/store.js";
 import { Ambience } from "./ambience.js";
-import { SpeechPlayer } from "./player.js";
+import { SpeechPlayer, performance_ } from "./player.js";
 
 /** Characters of the caption spoken so far. Outside React: it changes many times a second. */
 const wordListeners = new Set();
+let said = 0;
 export const onWord = (listener) => {
   wordListeners.add(listener);
+  listener(said);
   return () => wordListeners.delete(listener);
 };
 
 export const speech = new SpeechPlayer({
   clipUrl: (key) => `${API_HTTP}/voice/clips/${key}`,
-  onLine: (line) => stage.set({ line, focus: line.focus ?? line.role }),
-  onWord: (count) => wordListeners.forEach((listener) => listener(count)),
+  onLine: (line) => {
+    said = 0;
+    stage.set({ line, focus: line.focus ?? line.role });
+  },
+  onWord: (count) => {
+    said = count;
+    wordListeners.forEach((listener) => listener(count));
+  },
   onSpeaker: (role) => {
     if (role) {
       stage.set((s) => ({ speaking: role, thinking: s.thinking === role ? null : s.thinking, inspecting: null }));
@@ -25,6 +33,7 @@ export const speech = new SpeechPlayer({
   },
 });
 export const ambience = new Ambience(speech);
+if (import.meta.env.VITE_STAGE_DEBUG) Object.assign(window, { __speech: speech, __mouth: performance_ });
 
 const MUTE_KEY = "courtroom_muted";
 export function loadMuted() {
@@ -52,6 +61,7 @@ export function addSegment(turnId, role, segment, extra) {
     emotion: segment.emotion,
     intensity: segment.intensity,
     clip: segment.clip,
+    said: segment.said,
     female: WOMEN.has(cast?.[role]),
     ...extra,
   });

@@ -272,8 +272,57 @@ def test_words_are_split_for_the_best_total_score():
 def test_abbreviations_are_spelled_out_for_the_voice_only():
     from app.voice.local import spoken_form
 
-    assert spoken_form("Ask Dr. Hale about No. 4") == "\u2014 Ask Doctor Hale about Number 4."
-    assert spoken_form("No. He lied!") == "\u2014 No. He lied!"
+    assert spoken_form("Ask Dr. Hale about No. 4") == "Ask Doctor Hale about Number 4."
+    assert spoken_form("No. He lied!") == "No. He lied!"
+
+
+def test_every_word_says_how_the_mouth_moves_and_where_the_stress_falls():
+    from app.voice.mouth import shapes_for
+
+    line = "The money! He paid $50,000 at 9:40 on the 3rd \u2014 to Okonkwo's Zzorblax."
+    said = shapes_for(line)
+    assert len(said) == len(line.split())  # the client pairs them up by position
+    by_word = dict(zip(line.split(), said))
+    assert by_word["The"] == "ta"
+    assert by_word["money!"] == "pAni"  # lips meet, open on the stressed vowel
+    assert by_word["$50,000"] == "".join(shapes_for("fifty thousand dollars"))
+    assert by_word["9:40"] == "".join(shapes_for("nine forty"))
+    assert by_word["3rd"] == shapes_for("third")[0]
+    assert by_word["\u2014"] == ""
+    assert by_word["Zzorblax."]  # unknown words are sounded out
+    assert set("".join(said).lower()) <= set("ptfdkcsnraeiou")
+
+
+def test_a_line_starts_where_its_speech_starts():
+    """The model may breathe for a second first; the character must not act to that."""
+    from app.voice.local import _Shaper, speech_start
+
+    rate, random = 24_000, np.random.default_rng(1)
+    breath = random.normal(0, 0.012, int(1.2 * rate)).astype(np.float32)
+    hiss = random.normal(0, 0.05, int(0.1 * rate)).astype(np.float32)  # "s"
+    time = np.arange(int(0.6 * rate)) / rate
+    vowel = sum(0.12 * np.sin(2 * np.pi * 140 * k * time) / k for k in range(1, 9)).astype(np.float32)
+    assert speech_start(breath) is None
+    take = np.concatenate([breath, np.zeros(1200, np.float32), hiss, vowel])
+    start = speech_start(take) / rate
+    assert 1.15 < start < 1.26  # after the breath, before the "s"
+
+    heard: list[bytes] = []
+    shaper = _Shaper(1.0, heard.append)
+    for at in range(0, len(take), 9600):
+        shaper.push(take[at : at + 9600])
+    shaper.finish()
+    assert 0.68 < len(b"".join(heard)) / 2 / rate < 0.95
+
+
+def test_a_whisper_that_is_never_voiced_is_still_heard():
+    from app.voice.local import _Shaper
+
+    heard: list[bytes] = []
+    shaper = _Shaper(1.0, heard.append)
+    shaper.push(np.random.default_rng(2).normal(0, 0.02, 24_000).astype(np.float32))
+    shaper.finish()
+    assert len(b"".join(heard)) > 24_000
 
 
 def test_unusable_recordings_are_refused():

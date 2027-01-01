@@ -14,6 +14,5 @@ websockets>=13.0
 # Voices and listening (the models are fetched by `python -m app.voice.setup`)
 numpy>=1.26
 soundfile>=0.12
-sherpa-onnx>=1.12.27
 onnxruntime>=1.18
 kaldi-native-fbank>=1.20

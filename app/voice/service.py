@@ -270,9 +270,7 @@ class VoiceService:
             try:
                 speaker = await loop.run_in_executor(self._speak_pool, self._load_speaker)
                 if self._mode == "local":
-                    clip.rate = speaker.playback_rate(
-                        clip.line.voice, Emotion.coerce(clip.line.emotion)
-                    )
+                    clip.rate = speaker.playback_rate(clip.line.voice)
                     await loop.run_in_executor(
                         self._speak_pool, self._speak_local, speaker, clip, loop
                     )

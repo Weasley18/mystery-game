@@ -1,10 +1,10 @@
-"""Pocket TTS on the CPU, with one reference recording per character and emotion."""
+"""The cast: one fixed voice per character, which carries every emotion."""
 
 from __future__ import annotations
 
 import json
-import logging
 import os
+import re
 import threading
 from typing import Callable
 
@@ -12,18 +12,44 @@ import numpy as np
 
 from app.tts.emotion import Emotion
 from app.voice.paths import CAST_DIR, SPEAK_DIR
+from app.voice.pocket import SAMPLE_RATE, Pocket
 
-log = logging.getLogger(__name__)
-
-SAMPLE_RATE = 24_000
 # Without a run-up the model often swallows the first word ("Justice has" came out
-# as "S says"). A dash it does not read aloud, and a pause at the end of the
-# reference, took clear first words from 11 in 24 to 30 in 32.
+# as "S says"). It does not read a dash aloud.
 _RUN_UP = "\u2014 "
-_PAUSE = np.zeros(SAMPLE_RATE // 2, np.float32)
+_SPELLED_OUT = {"Dr.": "Doctor", "No.": "Number"}
+_SHORT = re.compile(r"\bDr\.(?= [A-Z])|\bNo\.(?= \d)")
 
-# Fine loudness trim on top of the per-clip calibration.
+# Fine loudness trim on top of the per-emotion calibration.
 _INTENSITY_GAIN_DB = {1: -2.0, 2: 0.0, 3: 1.5}
+
+
+class Cast:
+    """Every character's voice, in the form the speaking model takes.
+
+    Each emotion's entry joins an acted excerpt with the *same* base recording of
+    the same person. The excerpt sets the delivery; the base holds the identity.
+    `tools/voice/build_cast.py` makes these files.
+    """
+
+    def __init__(self) -> None:
+        index = json.loads((CAST_DIR / "cast.json").read_text("utf-8"))
+        self.voices: dict[str, dict] = index["voices"]
+        self._fallback: str = index["fallback"]
+        self._space = np.load(CAST_DIR / "voice_space.npy").astype(np.float32)
+        self._loaded: dict[str, dict[str, np.ndarray]] = {}
+
+    def entry(self, voice: str) -> dict:
+        return self.voices.get(voice) or self.voices[self._fallback]
+
+    def voice(self, voice: str, emotion: str) -> np.ndarray:
+        name = voice if voice in self.voices else self._fallback
+        if name not in self._loaded:
+            with np.load(CAST_DIR / f"{name}.npz") as file:
+                self._loaded[name] = {key: file[key] for key in file.files}
+        stored = self._loaded[name]
+        take = stored.get(emotion, stored[Emotion.MEASURED.value])
+        return (take * stored["_span"] / 255 + stored["_low"]) @ self._space
 
 
 class LocalVoice:
@@ -31,61 +57,20 @@ class LocalVoice:
     sample_rate = SAMPLE_RATE
 
     def __init__(self, threads: int | None = None) -> None:
-        import sherpa_onnx
-
-        self._sherpa = sherpa_onnx
-        self._cast: dict = json.loads((CAST_DIR / "cast.json").read_text("utf-8"))
-        self._references: dict[tuple[str, str], np.ndarray] = {}
+        self._cast = Cast()
+        self._pocket = Pocket(SPEAK_DIR, threads or min(4, os.cpu_count() or 2))
         self._lock = threading.Lock()
-        pocket = sherpa_onnx.OfflineTtsPocketModelConfig(
-            lm_flow=str(SPEAK_DIR / "lm_flow.int8.onnx"),
-            lm_main=str(SPEAK_DIR / "lm_main.int8.onnx"),
-            encoder=str(SPEAK_DIR / "encoder.onnx"),
-            decoder=str(SPEAK_DIR / "decoder.int8.onnx"),
-            text_conditioner=str(SPEAK_DIR / "text_conditioner.onnx"),
-            vocab_json=str(SPEAK_DIR / "vocab.json"),
-            token_scores_json=str(SPEAK_DIR / "token_scores.json"),
-            voice_embedding_cache_capacity=80,
-        )
-        config = sherpa_onnx.OfflineTtsConfig(
-            model=sherpa_onnx.OfflineTtsModelConfig(
-                pocket=pocket,
-                num_threads=threads or min(4, os.cpu_count() or 2),
-                provider="cpu",
-            )
-        )
-        if not config.validate():
-            raise RuntimeError("the speaking model did not load; rerun app.voice.setup")
-        self._tts = sherpa_onnx.OfflineTts(config)
 
     def voices(self) -> list[str]:
-        return sorted(self._cast["voices"])
+        return sorted(self._cast.voices)
 
-    def _reference(self, voice: str, emotion: str) -> tuple[np.ndarray, dict]:
-        voices = self._cast["voices"]
-        entry = voices.get(voice) or voices[self._cast["fallback"]]
-        name = voice if voice in voices else self._cast["fallback"]
-        take = entry["takes"].get(emotion) or entry["takes"]["measured"]
-        key = (name, take["file"])
-        samples = self._references.get(key)
-        if samples is None:
-            import soundfile
+    def playback_rate(self, voice: str) -> int:
+        """Sample rate to play a character at; below 24 kHz is slower and deeper.
 
-            samples, rate = soundfile.read(CAST_DIR / take["file"], dtype="float32")
-            if rate != SAMPLE_RATE:
-                raise RuntimeError(f"{take['file']} must be {SAMPLE_RATE} Hz")
-            samples = self._references[key] = np.concatenate([samples, _PAUSE])
-        return samples, take
-
-    def playback_rate(self, voice: str, emotion: Emotion) -> int:
-        """Sample rate to play a line at.
-
-        Each take carries a small tape-speed shift: grave lines run slower and
-        lower, urgent ones quicker and higher. Doing it at playback costs
-        nothing and leaves no processing artefacts.
+        It belongs to the character, never to the emotion: a few percent changes
+        the apparent size of the throat, and with it who seems to be speaking.
         """
-        _, take = self._reference(voice, emotion.value)
-        return round(SAMPLE_RATE * float(take.get("speed", 1.0)))
+        return round(SAMPLE_RATE * float(self._cast.entry(voice).get("speed", 1.0)))
 
     def speak(
         self,
@@ -100,33 +85,33 @@ class LocalVoice:
 
         Raises `Interrupted` if `should_stop` turns true part way through.
         """
-        reference, take = self._reference(voice, emotion.value)
-        generation = self._sherpa.GenerationConfig()
-        generation.reference_audio = reference
-        generation.reference_sample_rate = SAMPLE_RATE
-        generation.num_steps = int(take.get("steps", 4))
-        gain = 10 ** (
-            (take.get("gain_db", 0.0) + _INTENSITY_GAIN_DB.get(intensity, 0.0)) / 20
+        entry = self._cast.entry(voice)
+        trim = entry["gain_db"].get(emotion.value, 0.0) + _INTENSITY_GAIN_DB.get(intensity, 0.0)
+        shaper = _Shaper(10 ** (trim / 20), on_audio)
+        hold = entry.get("hold", {}).get(emotion.value, 0.0)
+        reading = self._pocket.speak(
+            self._cast.voice(voice, emotion.value),
+            spoken_form(text),
+            entry["seed"],
+            base=self._cast.voice(voice, Emotion.MEASURED.value) if hold else None,
+            hold=hold,
         )
-        shaper = _Shaper(gain, on_audio)
-
-        stopped = False
-
-        def progress(samples, _progress) -> int:
-            nonlocal stopped
-            if should_stop():
-                stopped = True
-                return 0
-            shaper.push(np.asarray(samples, dtype=np.float32))
-            return 1
-
         with self._lock:
-            self._tts.generate(_RUN_UP + text, generation, callback=progress)
-        if stopped:
-            from app.voice.service import Interrupted
+            for piece in reading:
+                if should_stop():
+                    from app.voice.service import Interrupted
 
-            raise Interrupted
+                    raise Interrupted
+                shaper.push(piece)
         shaper.finish()
+
+
+def spoken_form(text: str) -> str:
+    """What the model is given to read. Captions keep the original."""
+    text = _SHORT.sub(lambda match: _SPELLED_OUT[match.group()], text.strip())
+    if text and text[-1].isalnum():
+        text += "."
+    return _RUN_UP + text
 
 
 class _Shaper:

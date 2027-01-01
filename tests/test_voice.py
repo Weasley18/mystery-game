@@ -2,7 +2,6 @@
 
 import asyncio
 import io
-import json
 import wave
 
 import numpy as np
@@ -10,7 +9,6 @@ import pytest
 
 from app.tts.emotion import Emotion
 from app.voice import service as voice_service
-from app.voice.paths import CAST_DIR
 from app.voice.service import (
     IDLE,
     LIVE,
@@ -27,7 +25,7 @@ pytest.importorskip("soundfile")
 
 
 class FakeSpeaker:
-    def playback_rate(self, voice, emotion):
+    def playback_rate(self, voice):
         return 22_680
 
     def __init__(self, gate=None):
@@ -202,18 +200,80 @@ def test_small_machines_do_not_load_the_models(monkeypatch):
 
 def test_every_character_can_play_every_emotion():
     from app.scenarios import list_scenarios
+    from app.voice.local import Cast
 
-    cast = json.loads((CAST_DIR / "cast.json").read_text("utf-8"))
+    cast = Cast()
     needed = {
         s["stage"]["cast"][role]
         for s in list_scenarios()
         for role in ("judge", "prosecution", "defense")
     }
-    assert needed <= set(cast["voices"])
-    for voice in cast["voices"].values():
-        assert set(voice["takes"]) == {e.value for e in Emotion}
-        for take in voice["takes"].values():
-            assert (CAST_DIR / take["file"]).is_file()
+    assert needed <= set(cast.voices)
+    for name, entry in cast.voices.items():
+        assert set(entry["gain_db"]) == {e.value for e in Emotion}
+        for emotion in Emotion:
+            voice = cast.voice(name, emotion.value)
+            assert voice.shape[1] == 1024 and len(voice) > 40  # over three seconds, not one
+    assert np.array_equal(cast.voice("nobody", "grave"), cast.voice("vale", "grave"))
+
+
+def test_a_character_plays_at_one_speed_whatever_the_emotion():
+    """A few percent of tape speed per emotion made one person sound like several."""
+    import inspect
+
+    from app.voice.local import LocalVoice
+
+    assert list(inspect.signature(LocalVoice.playback_rate).parameters) == ["self", "voice"]
+
+
+def test_a_loud_emotion_is_held_to_the_characters_calm_voice(monkeypatch):
+    from app.voice import local
+
+    asked = []
+
+    class FakePocket:
+        def __init__(self, *_):
+            pass
+
+        def speak(self, voice, text, seed, base=None, hold=0.0):
+            asked.append((voice, seed, base, hold))
+            yield np.full(4800, 0.2, np.float32)
+
+    monkeypatch.setattr(local, "Pocket", FakePocket)
+    speaker = local.LocalVoice()
+    speaker._cast.voices["vale"] = {
+        **speaker._cast.voices["vale"],
+        "seed": 5,
+        "hold": {"indignant": 0.25},
+    }
+    heard = []
+    for emotion in (Emotion.INDIGNANT, Emotion.MEASURED):
+        speaker.speak("She lied!", "vale", emotion, 2, heard.append)
+    calm = speaker._cast.voice("vale", "measured")
+    (angry, seed, base, hold), (voice, again, none, free) = asked
+    assert seed == again == 5
+    assert np.array_equal(base, calm) and hold == 0.25 and not np.array_equal(angry, calm)
+    assert np.array_equal(voice, calm) and none is None and free == 0.0
+    assert all(heard)
+
+
+def test_words_are_split_for_the_best_total_score():
+    from app.voice.pocket import _Tokenizer
+
+    vocabulary = {"\u2581": 0, "\u2581the": 1, "\u2581key": 2, "\u2581k": 3, "ey": 4}
+    vocabulary |= {f"<0x{byte:02X}>": 100 + byte for byte in range(256)}
+    scores = {"\u2581": -5.0, "\u2581the": -1.0, "\u2581key": -3.0, "\u2581k": -1.0, "ey": -1.0}
+    scores |= {f"<0x{byte:02X}>": 0.0 for byte in range(256)}
+    split = _Tokenizer(vocabulary, scores)
+    assert split("the  key") == [1, 3, 4]
+    assert split("the \u00e9") == [1, 0, 100 + 0xC3, 100 + 0xA9]  # unknown letters as bytes
+
+
+def test_abbreviations_are_spelled_out_for_the_voice_only():
+    from app.voice.local import spoken_form
+
+    assert spoken_form("Ask Dr. Hale about No. 4") == "\u2014 Ask Doctor Hale about Number 4."
+    assert spoken_form("No. He lied!") == "\u2014 No. He lied!"
 
 
 def test_unusable_recordings_are_refused():

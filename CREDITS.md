@@ -4,9 +4,9 @@
 |---|---|---|
 | Characters, motion capture (`frontend/public/stage/cast`, `anims.*`) | [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox), recoloured, robe added | MIT |
 | Courtroom, textures, exhibits, weather, room sound | Made for this game (`tools/stage`, `frontend/src/stage`) | Same as this repo |
-| Speaking model | [Pocket TTS](https://github.com/kyutai-labs/pocket-tts) by Kyutai, through [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) | Weights CC BY 4.0, sherpa-onnx Apache 2.0 |
+| Speaking model | [Pocket TTS](https://github.com/kyutai-labs/pocket-tts) by Kyutai, ONNX export from [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), run in ONNX Runtime | Weights CC BY 4.0 (`app/voice/cast/voice_space.npy` is part of them), export Apache 2.0 |
 | Listening model | [SenseVoice Small](https://github.com/FunAudioLLM/SenseVoice), through ONNX Runtime | FunASR model licence |
-| Character voices (`app/voice/cast/*.ogg`) | Excerpts of the [EARS dataset](https://github.com/facebookresearch/ears_dataset) (Richter et al., Interspeech 2024) | **CC BY-NC 4.0** |
+| Character voices (`app/voice/cast/*.npz`) | Encoded excerpts of the [EARS dataset](https://github.com/facebookresearch/ears_dataset) (Richter et al., Interspeech 2024) | **CC BY-NC 4.0** |
 | Tone classifier (`app/voice/tone.npz`) | Trained on [CREMA-D](https://github.com/CheyneyComputerScience/CREMA-D) and EARS | ODbL, **CC BY-NC 4.0** |
 
 **Before charging money for the game:** the two EARS rows allow non-commercial use

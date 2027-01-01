@@ -77,9 +77,12 @@ python scripts/load_test.py --games 10 --players 2 --debate 2
 Free, with no key and no quota. Everything runs on your own CPU.
 
 - **Speaking:** counsel's model tags each sentence, such as `[indignant:3]`. Each
-  character has one reference recording per emotion, and the voice model follows
-  the delivery of the one it is given. The same tag drives the mocap clip, the
-  face and the camera.
+  character has one base recording that fixes who they are. Every emotion joins an
+  acted excerpt by the same actor to that base, so the delivery changes and the
+  person does not. The same tag drives the mocap clip, the face and the camera.
+- **One character, one voice:** a character also keeps the engine they were first
+  heard in. If a line's audio fails twice, it is shown as a caption rather than
+  spoken by a stranger.
 - **Listening:** SenseVoice writes down the question, and a small classifier reads
   the tone it was asked in. Counsel is told how you sounded and answers to that.
   On speakers it has never heard it is right about 70% of the time on acted lines
@@ -90,7 +93,7 @@ Free, with no key and no quota. Everything runs on your own CPU.
 
 | Engine | Needs | Notes |
 |---|---|---|
-| `local` | `python -m app.voice.setup`, about 1.1 GB of memory (1.5 GB with listening), 2 CPU cores | Speaks about 3.5x faster than real time on 2 cores, so plan on 2-3 games talking at once |
+| `local` | `python -m app.voice.setup`, about 1.1 GB of memory (1.5 GB with listening), 2 CPU cores | Speaks about twice as fast as real time on 2 cores, so plan on 2 games talking at once |
 | `azure` | `AZURE_SPEECH_KEY`, `AZURE_SPEECH_REGION` | Free tier: 20 lines a minute, about one game at a time |
 | `browser` | Nothing | The player's own browser voice, with speed and pitch bent by emotion |
 

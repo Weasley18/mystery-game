@@ -5,7 +5,8 @@
  * text arrives; the server streams raw audio while the voice is still being
  * generated, and it is scheduled piece by piece, so talking starts early and
  * lines join without gaps. When the server has no voice, the browser's own
- * speech is used and shaped by emotion.
+ * speech is used and shaped by emotion. A character keeps whichever voice they
+ * were first heard in: one line in another voice sounds like another person.
  */
 import { VISEMES, expectedSeconds, mouthScript } from "./visemes.js";
 
@@ -24,6 +25,8 @@ const BROWSER_DELIVERY = {
 };
 const BEAT = { grave: 0.34, hushed: 0.3, sympathetic: 0.24, indignant: 0.16 };
 const START_CUSHION = 0.06;
+/** A clip that fails within this many seconds is asked for again. */
+const RETRY_WITHIN = 5;
 
 /** Read every frame by the 3D characters. Mutated in place, never re-created. */
 export const performance_ = {
@@ -46,6 +49,8 @@ export class SpeechPlayer {
     this.context = null;
     this.panners = {};
     this.voicesByRole = {};
+    this.heardFrom = {}; // role -> "server" or "browser"
+    this.serverSpoke = false;
   }
 
   /** Must run inside a click or key press, or browsers keep audio silent. */
@@ -109,7 +114,7 @@ export class SpeechPlayer {
     const speech = this.#find(id);
     if (!speech) return;
     const entry = { ...line, script: mouthScript(line.text) };
-    if (line.clip && this.context && !this.muted) entry.audio = this.#fetch(line.clip);
+    if (this.#wantsClip(speech.role, line)) entry.audio = this.#fetch(line.clip);
     speech.lines.push(entry);
     speech.wake?.();
   }
@@ -193,17 +198,40 @@ export class SpeechPlayer {
   }
 
   async #perform(speech, line) {
-    if (!this.muted && line.audio) {
-      try {
-        if (await this.#playClip(speech, line)) return;
-      } catch {
-        /* fall through: the line must still be heard or at least read */
+    const { role } = speech;
+    const gone = () => this.current !== speech || speech.skipped;
+    if (this.#wantsClip(role, line)) {
+      const started = now();
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        line.audio ??= this.#fetch(line.clip);
+        try {
+          if (await this.#playClip(speech, line)) {
+            this.heardFrom[role] = "server";
+            this.serverSpoke = true;
+            return;
+          }
+        } catch {
+          /* try once more: the line must still be heard, or at least read */
+        }
+        line.audio = null;
+        if (gone()) return;
+        if (now() - started > RETRY_WITHIN) break;
       }
-      if (this.current !== speech || speech.skipped) return;
     }
-    if (!this.muted && window.speechSynthesis && (await this.#playBrowserVoice(speech, line))) return;
-    if (this.current !== speech || speech.skipped) return;
+    // Once the server's voices are known to work, a line that fails is only read.
+    const voice = this.heardFrom[role] ?? (line.clip && (this.serverSpoke || !this.context) ? "server" : "browser");
+    if (!this.muted && window.speechSynthesis && voice === "browser") {
+      if (await this.#playBrowserVoice(speech, line)) {
+        this.heardFrom[role] = "browser";
+        return;
+      }
+    }
+    if (gone()) return;
     await this.#playSilently(speech, line);
+  }
+
+  #wantsClip(role, line) {
+    return Boolean(line.clip && this.context && !this.muted && this.heardFrom[role] !== "browser");
   }
 
   // -- server voice --------------------------------------------------------
@@ -372,6 +400,8 @@ export class SpeechPlayer {
 
   resetCast() {
     this.voicesByRole = {};
+    this.heardFrom = {};
+    this.serverSpoke = false;
   }
 
   // -- no sound: lips and captions still move ----------------------------------

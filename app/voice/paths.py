@@ -14,7 +14,6 @@ TONE_WEIGHTS = Path(__file__).resolve().parent / "tone.npz"
 SPEAK_FILES = (
     "lm_flow.int8.onnx",
     "lm_main.int8.onnx",
-    "encoder.onnx",
     "decoder.int8.onnx",
     "text_conditioner.onnx",
     "vocab.json",
